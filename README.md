@@ -1,5 +1,9 @@
 # zt
 
+**In development.** The API, database schema and CLI may change between releases.
+Authentication, automated backup/restore and migration from existing registers
+are pending. Use a trusted private environment for evaluation.
+
 A CLI for managing tasks, checking Git repositories, and scaffolding new projects from the terminal.
 
 zt has two runtime components. The service stores projects, tasks and change
@@ -117,7 +121,8 @@ idempotency key. If both attempts fail, inspect the queue before resubmitting.
 
 ```sh
 make build         # Build separate zt-cli and zt-service images
-make test          # Unit tests and contract validation
+make check         # Lint, format check, unit tests, contract and security scans
+make format        # Apply formatting and automatic lint fixes
 make test-deployment
 ```
 
@@ -136,3 +141,65 @@ The canonical contract and schema are in `api/openapi.yaml` and
 are checked for consistency. Fixture data is synthetic.
 
 Licensed under the MIT license.
+
+## Verification scope
+
+CI runs Ruff lint and format checks, Bandit on application source, pip-audit on
+the installed dependency set, unit tests with line and branch coverage, and a
+fresh Docker deployment test. The integration suite covers pagination, all
+status transitions, metadata round trips, conflicting edits, idempotent retry,
+dependency-cycle rollback, SQL-like input as literal data, and persistence.
+Unit cases cover malformed bodies and cursors, request-size and integer
+boundaries, missing preconditions, redacted database failures and CLI errors.
+
+The unit coverage report measures the unit run. The live integration suite
+runs separately against Gunicorn and PostgreSQL. Passing checks provide
+regression evidence for those cases. Load testing, authorization testing,
+external penetration testing, and cross-platform runtime testing remain pending.
+Authentication and authorization require their own tests when implemented.
+
+## Releases and deployment
+
+Publishing a GitHub release triggers the container publication workflow.
+The tag must be `v<version>` matching `pyproject.toml`, and its commit must
+belong to `main`. The workflow reruns quality and deployment checks before
+publishing separate `ghcr.io/<owner>/<repository>-service` and
+`ghcr.io/<owner>/<repository>-cli` images. Each gets a version tag and a
+commit-SHA tag, source metadata, a software bill of materials and build
+provenance. Currently published builds target Linux amd64.
+
+The publish job uses GitHub's temporary token with package-write permission.
+GHCR packages start private. For a public release, configure package visibility
+and verify an anonymous pull after the first publication.
+
+Use the digest references recorded in the workflow summary to select a release
+in the deployment's local environment file.
+
+```dotenv
+ZT_SERVICE_IMAGE=ghcr.io/<owner>/<repository>-service@sha256:<digest>
+ZT_CLI_IMAGE=ghcr.io/<owner>/<repository>-cli@sha256:<digest>
+```
+
+`make deploy-release` pulls and starts the selected service image, runs its
+migration job, and waits for readiness. On clients, export `ZT_CLI_IMAGE`
+before running the container launcher. Credentials for private registry pulls
+belong in the host's credential store.
+
+Before an upgrade, retain the previous digest and take a database backup.
+Rollback uses the previous digest only when the database schema is compatible;
+otherwise restore a verified backup to a separate database before switching.
+Automated restore verification is still pending. Publication and deployment
+are separate steps, so a GitHub release alone does not change a running host.
+
+## Troubleshooting
+
+- A 503 health response means the database is unavailable or its migration
+  record is missing. Check `make status`, `make logs`, and
+  `./scripts/compose logs migrate`.
+- A CLI connection error means the configured origin is unreachable. Verify
+  `ZT_API_ORIGIN`, the private bind address, and container networking.
+- A 412 response means another edit changed the task. Review the latest task
+  before retrying the command.
+- A migration checksum mismatch means an applied SQL file changed. Restore the
+  original migration and add a new migration for the intended schema change.
+- A private GHCR pull failure requires registry login and package read access.
