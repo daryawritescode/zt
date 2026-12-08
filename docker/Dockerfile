@@ -22,4 +22,4 @@ ENTRYPOINT ["zt"]
 FROM runtime AS service
 COPY --from=service-build /app/.venv /app/.venv
 EXPOSE 8000
-CMD ["gunicorn", "--bind=0.0.0.0:8000", "--workers=2", "--worker-tmp-dir=/tmp", "zt_service.app:app"]
+CMD ["uvicorn", "zt_service.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--no-access-log"]

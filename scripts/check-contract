@@ -20,6 +20,7 @@ BRIEFS = Path(__file__).resolve().parents[1] / "api"
 
 
 def check_case(spec, validator, case, origin):
+    """Validate one fixture request and response against the contract, optionally replaying it."""
     request, expected = case["request"], case["response"]
     url = urlsplit(request["path"])
     for path in spec["paths"]:
@@ -72,6 +73,7 @@ def check_case(spec, validator, case, origin):
 
 
 def exercise(origin, request, expected, validator):
+    """Replay a fixture against the configured disposable API and validate its response."""
     headers = dict(request.get("headers", {}))
     data = None
     if "json" in request:
@@ -112,6 +114,7 @@ def check_fields(actual, expected):
 
 
 def main():
+    """Run the contract validation command."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--test-origin",

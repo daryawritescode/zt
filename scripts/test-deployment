@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def call(origin, path, body=None, headers=None):
+    """Send a synthetic request and return either success or structured error data."""
     data = json.dumps(body).encode() if body is not None else None
     method = "GET" if body is None else "POST"
     if headers and "If-Match" in headers:
@@ -35,12 +36,14 @@ def call(origin, path, body=None, headers=None):
 
 
 def main():
+    """Build, verify and clean up a disposable PostgreSQL deployment."""
     project = "zt-test-" + secrets.token_hex(4)
     with tempfile.TemporaryDirectory(prefix="zt-test-") as directory:
         config = Path(directory) / ".env"
+        password = secrets.token_hex(32)
         config.write_text(
             "POSTGRES_USER=task_owner\nPOSTGRES_DB=task_register\n"
-            "POSTGRES_PASSWORD=" + secrets.token_hex(32) + "\nZT_PORT=0\n"
+            "POSTGRES_PASSWORD=" + password + "\nZT_PORT=0\n"
         )
         config.chmod(0o600)
         env = {
@@ -53,9 +56,14 @@ def main():
         # Exercise the custom names from the test environment file.
         env.pop("POSTGRES_USER", None)
         env.pop("POSTGRES_DB", None)
-        compose = [str(ROOT / "scripts/compose")]
+        override = Path(directory) / "compose.test.yaml"
+        override.write_text(
+            'services:\n  db:\n    networks: [database, ingress]\n    ports: ["127.0.0.1::5432"]\n'
+        )
+        compose = [str(ROOT / "scripts/compose"), "-f", str(override)]
 
         def run(*args, **kwargs):
+            """Run a checked subprocess with the isolated deployment environment."""
             return subprocess.run(args, cwd=ROOT, env=env, check=True, text=True, **kwargs)
 
         try:
@@ -147,21 +155,27 @@ def main():
                 "list",
                 "--all",
             )
-            env["ZT_TEST_ORIGIN"] = origin
+            database_address = run(
+                *compose, "port", "db", "5432", capture_output=True
+            ).stdout.strip()
+            if not database_address.startswith("127.0.0.1:") or database_address.endswith(":0"):
+                raise RuntimeError("Disposable database has no published test port")
+            env["ZT_TEST_DATABASE_URL"] = (
+                f"postgresql://task_owner:{password}@{database_address}/task_register"
+            )
             run(
                 "uv",
                 "run",
                 "--locked",
                 "--extra",
                 "service",
-                "python",
-                "-m",
-                "unittest",
-                "discover",
-                "-s",
-                "tests",
-                "-p",
-                "test_http.py",
+                "pytest",
+                "--cov=zt",
+                "--cov=zt_service",
+                "--cov-branch",
+                "--cov-report=term-missing",
+                "--cov-report=xml",
+                "--cov-fail-under=95",
             )
             print(
                 "Deployment, fixtures, concurrent writes, rollback and restart persistence passed"

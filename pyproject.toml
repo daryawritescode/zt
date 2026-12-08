@@ -10,9 +10,10 @@ requires-python = ">=3.12"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
+dependencies = ["typer>=0.29.3,<1"]
 
 [project.optional-dependencies]
-service = ["Flask>=3.1,<4", "gunicorn>=23,<24", "psycopg[binary]>=3.2,<4", "jsonschema>=4.26,<5", "PyYAML>=6,<7"]
+service = ["fastapi>=0.115,<1", "uvicorn>=0.34,<1", "asyncpg>=0.30,<1", "pydantic>=2.10,<3", "loguru>=0.7,<1", "PyYAML>=6,<7"]
 
 [project.scripts]
 zt = "zt.cli:main"
@@ -25,10 +26,18 @@ zt_service = ["resources/*"]
 
 [dependency-groups]
 dev = [
+    "asyncpg-stubs>=0.32.0",
     "bandit>=1.9.4",
     "coverage>=7.18.0",
+    "httpx>=0.29.0",
+    "interrogate>=1.7.0",
+    "mypy>=2.4.1",
     "pip-audit>=2.10.1",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
+    "types-pyyaml>=6.0.12.20261206",
 ]
 
 [tool.ruff]
@@ -45,3 +54,22 @@ branch = true
 
 [tool.coverage.report]
 show_missing = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = ["error"]
+
+[tool.mypy]
+python_version = "3.12"
+check_untyped_defs = true
+disallow_untyped_defs = true
+warn_unused_ignores = true
+files = ["src"]
+
+[tool.interrogate]
+fail-under = 100
+ignore-init-module = false
+ignore-magic = false

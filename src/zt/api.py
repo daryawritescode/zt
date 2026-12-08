@@ -4,16 +4,41 @@ import json
 import os
 import re
 import shlex
+from dataclasses import dataclass, field
 from http.client import IncompleteRead
+from typing import Any
 from urllib import request as http
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
 from uuid import uuid4
 
-from .terminal import checklist_line, styled
+from .terminal import clean_text, task_table
 
 
-def service_origin():
+@dataclass
+class ListOptions:
+    """Filters for a single bounded queue page."""
+
+    all: bool = False
+    limit: int = 50
+    cursor: str | None = None
+    project_id: str | None = None
+
+
+@dataclass
+class AddOptions:
+    """Task creation values collected from flags or interactive prompts."""
+
+    text: list[str] = field(default_factory=list)
+    project: str | None = None
+    loe: str | None = None
+    description: str | None = None
+    depends: str | None = None
+    now: bool = False
+
+
+def service_origin() -> str:
+    """Validate the configured HTTP(S) origin and reject embedded credentials."""
     origin = os.environ.get("ZT_API_ORIGIN", "").strip()
     url = urlsplit(origin)
     if (
@@ -29,12 +54,22 @@ def service_origin():
 
 
 class ApiError(ValueError):
-    def __init__(self, status, message):
+    """An HTTP error returned by the task service."""
+
+    def __init__(self, status: int, message: str) -> None:
+        """Keep the HTTP status available for conflict and not-found handling."""
         self.status = status
         super().__init__(f"zt API (HTTP {status}): {message}")
 
 
-def exchange(path, *, method="GET", body=None, revision=None):
+def exchange(
+    path: str,
+    *,
+    method: str = "GET",
+    body: dict[str, Any] | None = None,
+    revision: int | None = None,
+) -> Any:
+    """Send JSON and retry one uncertain write with its original key and payload."""
     headers = {"Accept": "application/json"}
     data = None
     if body is not None:
@@ -67,8 +102,9 @@ def exchange(path, *, method="GET", body=None, revision=None):
             raise ValueError(detail)
 
 
-def list_tasks(args, sections):
-    params = {"limit": args.limit}
+def list_tasks(args: ListOptions, sections: tuple[str, ...]) -> None:
+    """Validate one queue page and print a table plus a reusable continuation command."""
+    params: dict[str, str | int] = {"limit": args.limit}
     if not args.all:
         params["status"] = "Now,Next"
     if args.project_id:
@@ -85,7 +121,9 @@ def list_tasks(args, sections):
         or "next_cursor" not in page
     ):
         raise ValueError("zt API returned an invalid task page")
-    groups = {section: [] for section in sections if args.all or section in ("Now", "Next")}
+    groups: dict[str, list[dict[str, Any]]] = {
+        section: [] for section in sections if args.all or section in ("Now", "Next")
+    }
     for task in page["items"]:
         if (
             not isinstance(task, dict)
@@ -95,15 +133,12 @@ def list_tasks(args, sections):
             or not isinstance(task.get("title"), str)
         ):
             raise ValueError("zt API returned an invalid task")
-        groups[task["status"]].append(f"[{task['id']}] {task['title']}")
+        groups[task["status"]].append(task)
     cursor = page["next_cursor"]
     if cursor is not None and not isinstance(cursor, str):
         raise ValueError("zt API returned an invalid cursor")
 
-    for section, titles in groups.items():
-        print(styled(section, "1;36"))
-        for title in titles:
-            print(checklist_line(title, section == "Done"))
+    print(task_table([task for group in groups.values() for task in group]))
     if cursor is not None:
         command = ["zt", "task", "list", "--limit", str(args.limit)]
         if args.all:
@@ -113,7 +148,7 @@ def list_tasks(args, sections):
         print("Next page:", shlex.join([*command, f"--cursor={cursor}"]))
 
 
-def projects():
+def projects() -> list[dict[str, Any]]:
     """Load the project picker, following bounded pages."""
     result = []
     path = "/v1/projects"
@@ -130,7 +165,8 @@ def projects():
         path = "/v1/projects?" + urlencode({"cursor": cursor})
 
 
-def resolve_project(value, project_list):
+def resolve_project(value: str, project_list: list[dict[str, Any]]) -> str:
+    """Resolve an exact project ID or a unique display name."""
     for project in project_list:
         if value == project["id"]:
             return value
@@ -140,8 +176,9 @@ def resolve_project(value, project_list):
     return matches[0]["id"]
 
 
-def add_task(args, project_id):
-    deps = args.depends.strip()
+def add_task(args: AddOptions, project_id: str) -> None:
+    """Create a task with normalized dependency tokens and print its assigned ID."""
+    deps = (args.depends or "none").strip()
     task = exchange(
         "/v1/tasks",
         method="POST",
@@ -154,10 +191,11 @@ def add_task(args, project_id):
             "dependencies": [] if deps.casefold() == "none" else re.split(r"[,\s]+", deps),
         },
     )
-    print(f"{task['status']}: [{task['id']}] {task['title']}")
+    print(clean_text(f"{task['status']}: [{task['id']}] {task['title']}"))
 
 
-def move_task(match, target):
+def move_task(match: str, target: str) -> None:
+    """Resolve one task and apply a revision-checked status transition."""
     query = match.strip()
     if not query:
         raise ValueError("Supply a task ID or a unique phrase.")
@@ -184,4 +222,4 @@ def move_task(match, target):
             f"Task changed: [{current['id']}] {current['title']} is in {current['status']} "
             f"(revision {current['revision']}). Review it before retrying."
         ) from error
-    print(f"{changed['status']}: [{changed['id']}] {changed['title']}")
+    print(clean_text(f"{changed['status']}: [{changed['id']}] {changed['title']}"))

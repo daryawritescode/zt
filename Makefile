@@ -13,7 +13,7 @@ help:
 	@echo "migrate       Apply pending database migrations"
 	@echo "install-cli   Install zt with uv tool"
 	@echo "install-container Install the Docker CLI launcher"
-	@echo "test          Run unit tests and contract validation"
+	@echo "test          Run all quality checks and covered database tests"
 	@echo "test-deployment Verify an isolated stack and restart persistence"
 configure:
 	./scripts/configure
@@ -35,10 +35,9 @@ migrate:
 install: install-cli
 install-cli:
 	./scripts/install-cli
-test:
-	uv run --locked --extra service coverage run -m unittest discover -s tests
-	uv run --locked coverage report
-	$(MAKE) check-contract
+test: lint security check-contract test-deployment
+test-unit:
+	uv run --locked --extra service pytest -q
 check-contract:
 	uv run --script scripts/check-contract
 
@@ -52,15 +51,19 @@ test-deployment:
 lint:
 	uv run --locked ruff check .
 	uv run --locked ruff format --check .
+	uv run --locked --extra service mypy
+	uv run --locked interrogate src tests -q
 format:
 	uv run --locked ruff check --fix .
 	uv run --locked ruff format .
 security:
 	uv run --locked --extra service bandit -r src -q
 	uv run --locked --extra service pip-audit --skip-editable --cache-dir .cache/pip-audit
-check: lint test security
+check: test
 
 .PHONY: deploy-release
 deploy-release:
 	./scripts/compose pull db migrate api
 	./scripts/compose up --no-build -d --wait api
+
+.PHONY: test-unit

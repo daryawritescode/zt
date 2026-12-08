@@ -1,47 +1,33 @@
-"""Terminal presentation for Markdown task titles."""
+"""Plain, aligned terminal output that treats task text as data."""
 
-import os
 import re
 import shutil
-import sys
+import textwrap
+from typing import Any
 
 
-def styled(value, code):
-    if sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb":
-        return f"\033[{code}m{value}\033[0m"
-    return value
+def clean_text(value: str) -> str:
+    """Remove terminal control sequences and collapse whitespace for one-line fields."""
+    value = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", value)
+    return " ".join("".join(c for c in value if c.isprintable() or c.isspace()).split())
 
 
-INLINE = re.compile(r"`([^`]+)`|\*\*(.+?)\*\*|\[([^\]]+)\]\(([^)]+)\)|(?<!\w)\*([^*]+)\*(?!\w)")
-
-
-def inline(text):
-    def render(match):
-        code, bold, label, url, emphasis = match.groups()
-        if code:
-            return styled(code, "36")
-        if bold:
-            return styled(bold, "1")
-        if label:
-            return f"{styled(label, '4')} ({url})"
-        return styled(emphasis, "3")
-
-    return INLINE.sub(render, text)
-
-
-def checklist_line(title, checked=False):
-    mark = styled("☑", "32") if checked else "☐"
-    line = f"  {mark} "
-    used = 4
-    width = shutil.get_terminal_size().columns
-    for word in inline(title).split():
-        size = len(re.sub(r"\x1b\[[0-9;]*m", "", word))
-        if used > 4 and used + 1 + size > width:
-            line += "\n    "
-            used = 4
-        if used > 4:
-            line += " "
-            used += 1
-        line += word
-        used += size
-    return line
+def task_table(tasks: list[dict[str, Any]], width: int | None = None) -> str:
+    """Render IDs, statuses and wrapped titles as a readable table with no ANSI escapes."""
+    if not tasks:
+        return "No tasks found."
+    width = width or shutil.get_terminal_size(fallback=(100, 24)).columns
+    identifiers = [clean_text(task["id"]) for task in tasks]
+    id_width = max(2, *(len(identifier) for identifier in identifiers))
+    status_width = max(6, *(len(task["status"]) for task in tasks))
+    title_width = max(20, width - id_width - status_width - 4)
+    lines = [
+        f"{'ID':<{id_width}}  {'STATUS':<{status_width}}  TITLE",
+        f"{'-' * id_width}  {'-' * status_width}  {'-' * min(title_width, 40)}",
+    ]
+    for identifier, task in zip(identifiers, tasks, strict=True):
+        title = textwrap.wrap(clean_text(task["title"]), width=title_width) or [""]
+        lines.append(f"{identifier:<{id_width}}  {task['status']:<{status_width}}  {title[0]}")
+        indent = " " * (id_width + status_width + 4)
+        lines.extend(indent + line for line in title[1:])
+    return "\n".join(lines)

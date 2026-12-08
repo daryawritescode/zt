@@ -1,3 +1,5 @@
+"""Task client behavior verified at its public command entry points."""
+
 import json
 import os
 import unittest
@@ -11,12 +13,16 @@ from zt.cli import execute
 
 
 class ClientTests(unittest.TestCase):
+    """HTTP client retry, lookup and revision-conflict regression checks."""
+
     def setUp(self):
+        """Configure an isolated synthetic service origin for each test."""
         env = patch.dict(os.environ, ZT_API_ORIGIN="https://example.invalid")
         env.start()
         self.addCleanup(env.stop)
 
     def test_create_retries_original_key_and_payload(self):
+        """Retry an uncertain create with the original key and byte-identical payload."""
         project = {"id": "example", "name": "Example", "category": "General"}
         result = {"id": "TASK-01", "title": "Review", "status": "Next"}
         with patch("urllib.request.urlopen") as fetch, redirect_stdout(StringIO()):
@@ -46,6 +52,7 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(json.loads(first.data)["project_id"], "example")
 
     def test_conflict_reads_current_task_without_second_write(self):
+        """Read the current revision after conflict without silently retrying the edit."""
         initial = {"id": "TASK-01", "title": "Review", "status": "Next", "revision": 1}
         current = dict(initial, status="Now", revision=2)
         conflict = HTTPError(
@@ -68,6 +75,7 @@ class ClientTests(unittest.TestCase):
         )
 
     def test_next_page_command_is_accepted_by_parser(self):
+        """Ensure the emitted next-page command can be passed back through the public parser."""
         with patch("urllib.request.urlopen") as fetch, redirect_stdout(StringIO()) as output:
             fetch.return_value = BytesIO(b'{"items":[],"next_cursor":"next"}')
             execute(["list"])
@@ -78,6 +86,7 @@ class ClientTests(unittest.TestCase):
             execute(command[1:])
 
     def test_rejects_non_http_origins_and_embedded_credentials(self):
+        """Reject file URLs and origins that embed secrets or paths."""
         for origin in (
             "file:///etc/passwd",
             "https://user:secret@example.invalid",
@@ -88,6 +97,7 @@ class ClientTests(unittest.TestCase):
                     execute(["list"])
 
     def test_ambiguous_phrase_performs_no_write(self):
+        """Stop before mutation when a phrase resolves to multiple tasks."""
         with patch(
             "urllib.request.urlopen",
             return_value=BytesIO(
@@ -100,6 +110,7 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(fetch.call_args.args[0].get_method(), "GET")
 
     def test_unavailable_write_stops_after_one_retry(self):
+        """Bound retries and explain when the outcome remains unknown."""
         with patch("urllib.request.urlopen", side_effect=URLError("offline")) as fetch:
             with self.assertRaisesRegex(ValueError, "outcome is unknown"):
                 api.exchange("/v1/tasks", method="POST", body={"title": "Task"})
