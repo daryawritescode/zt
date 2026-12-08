@@ -157,6 +157,9 @@ runs separately against Gunicorn and PostgreSQL. Passing checks provide
 regression evidence for those cases. Load testing, authorization testing,
 external penetration testing, and cross-platform runtime testing remain pending.
 Authentication and authorization require their own tests when implemented.
+The current Compose setup shares the PostgreSQL bootstrap role with the API
+and migration job. Separating a restricted application role from the migration
+role is also pending before production hardening.
 
 ## Releases and deployment
 
