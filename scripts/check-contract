@@ -1,0 +1,134 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# dependencies = ["openapi-spec-validator==0.9.0", "jsonschema==4.26.0", "PyYAML==6.0.3"]
+# ///
+"""Validate the zt contract and optionally exercise a freshly seeded test API."""
+import argparse
+import json
+import re
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import parse_qsl, urlsplit
+from urllib.request import Request, urlopen
+
+import yaml
+from jsonschema import Draft202012Validator, FormatChecker, ValidationError
+from openapi_spec_validator import validate
+
+BRIEFS = Path(__file__).resolve().parents[1] / "api"
+
+
+def check_case(spec, validator, case, origin):
+    request, expected = case["request"], case["response"]
+    url = urlsplit(request["path"])
+    for path, methods in spec["paths"].items():
+        match = re.fullmatch(re.escape(path).replace(r"\{id\}", "(?P<id>[^/]+)"), url.path)
+        if match:
+            break
+    else:
+        raise ValueError(f"undocumented path {url.path}")
+    operation = methods[request["method"].lower()]
+    pairs = parse_qsl(url.query, keep_blank_values=True)
+    query = dict(pairs)
+    values = {"query": query, "header": request.get("headers", {}), "path": match.groupdict()}
+    params = operation.get("parameters", [])
+    parameter_errors = []
+    if len(pairs) != len(query) or query.keys() - {p["name"] for p in params if p["in"] == "query"}:
+        parameter_errors.append("invalid query parameters")
+    for p in params:
+        name, schema = p["name"], p["schema"]
+        value = values[p["in"]].get(name)
+        if value is None:
+            if p["required"]:
+                parameter_errors.append(f"missing {name}")
+            continue
+        try:
+            if schema.get("type") == "integer":
+                value = int(value)
+            elif schema.get("type") == "array":
+                value = value.split(",")
+            validator.evolve(schema=schema).validate(value)
+        except (ValueError, ValidationError):
+            parameter_errors.append(f"invalid {name}")
+
+    status = expected["status"]
+    expected_errors = case.get("expected_parameter_errors", [])
+    if parameter_errors != expected_errors:
+        raise ValueError(f"parameter errors {parameter_errors}, expected {expected_errors}")
+    if "requestBody" in operation:
+        body_schema = operation["requestBody"]["content"]["application/json"]["schema"]
+        validator.evolve(schema=body_schema).validate(request["json"])
+
+    response = operation["responses"][str(status)]
+    if "$ref" in response:
+        response = spec["components"]["responses"][response["$ref"].split("/")[-1]]
+    schema = response["content"]["application/json"]["schema"]
+    for name, header in response.get("headers", {}).items():
+        validator.evolve(schema=header["schema"]).validate(expected["headers"][name])
+    validator.evolve(schema=schema).validate(expected["json"])
+    if origin:
+        exercise(origin, request, expected, validator.evolve(schema=schema))
+
+
+def exercise(origin, request, expected, validator):
+    headers = dict(request.get("headers", {}))
+    data = None
+    if "json" in request:
+        data = json.dumps(request["json"]).encode()
+        headers["Content-Type"] = "application/json"
+    call = Request(origin.rstrip("/") + request["path"], data, headers, method=request["method"])
+    try:
+        result = urlopen(call, timeout=10)
+    except HTTPError as error:
+        result = error
+    with result:
+        if result.status != expected["status"]:
+            raise ValueError(f"received HTTP {result.status}, expected {expected['status']}")
+        for name, value in expected.get("headers", {}).items():
+            if result.headers.get(name) != value:
+                raise ValueError(f"unexpected {name} header")
+        body = json.load(result)
+    validator.validate(body)
+    # Error wording is for humans. The code and any revision are contractual.
+    if result.status >= 400:
+        for key, value in expected["json"]["error"].items():
+            if key != "message" and body["error"].get(key) != value:
+                raise ValueError(f"unexpected error field {key}")
+    else:
+        check_fields(body, expected["json"])
+
+
+def check_fields(actual, expected):
+    """Allow new response fields while checking fixture values and array order."""
+    if isinstance(expected, dict):
+        for key, value in expected.items():
+            check_fields(actual[key], value)
+    elif isinstance(expected, list):
+        for item, value in zip(actual, expected, strict=True):
+            check_fields(item, value)
+    elif actual != expected:
+        raise ValueError(f"expected {expected!r}, received {actual!r}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--test-origin", help="disposable API seeded with the fixture project and no tasks; writes test data")
+    args = parser.parse_args()
+    spec = yaml.safe_load((BRIEFS / "openapi.yaml").read_text())
+    validate(spec)
+    validator = Draft202012Validator(spec, format_checker=FormatChecker())
+    cases = json.loads((BRIEFS / "fixtures.json").read_text())
+    if args.test_origin:
+        with urlopen(args.test_origin.rstrip("/") + "/v1/openapi.json", timeout=10) as document:
+            if json.load(document) != spec:
+                raise SystemExit("Served OpenAPI document differs from the tracked contract")
+    for case in cases:
+        try:
+            check_case(spec, validator, case, args.test_origin)
+        except (KeyError, ValueError, ValidationError, OSError) as error:
+            raise SystemExit(f"{case['name']}: {error}") from error
+    print(f"OpenAPI valid; {len(cases)} fixture exchanges passed")
+
+
+if __name__ == "__main__":
+    main()
