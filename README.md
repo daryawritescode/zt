@@ -83,6 +83,15 @@ zt done TASK-01
 
 Run `uv tool update-shell` if the installation directory is missing from PATH.
 Use `zt task <command>` for the same commands with the explicit task prefix.
+The queue is printed as a plain table, for example,
+
+```text
+ID       STATUS  TITLE
+-------  ------  ----------------------------------------
+TASK-01  Now     Review results
+TASK-02  Next    Document findings
+```
+
 Lists support `--all`, `--project-id`, `--limit` and `--cursor`. When more
 results exist, the CLI prints the next-page command.
 
@@ -121,7 +130,8 @@ idempotency key. If both attempts fail, inspect the queue before resubmitting.
 
 ```sh
 make build         # Build separate zt-cli and zt-service images
-make check         # Lint, format check, unit tests, contract and security scans
+make test          # Full quality checks and covered PostgreSQL integration suite
+make test-unit     # Fast tests without starting Docker
 make format        # Apply formatting and automatic lint fixes
 make test-deployment
 ```
@@ -132,31 +142,43 @@ writes, conflict and dependency rollback checks, the CLI container, and
 persistence checks across container recreation. It removes its test resources.
 
 Images pin the Python and PostgreSQL base digests. Python dependencies use
-`uv.lock`. The runtime service uses Gunicorn. The initial write path serializes
+`uv.lock`. The runtime service uses FastAPI, Pydantic v2, asyncpg and Uvicorn.
+The CLI uses Typer. Loguru records service lifecycle and sanitized database
+failures; request bodies and connection credentials are excluded from logs. The initial write path serializes
 mutations within PostgreSQL to keep ID allocation, dependency validation,
 history and replay records atomic across workers.
 
 The canonical contract and schema are in `api/openapi.yaml` and
 `schema/001_initial.sql`. Their packaged copies under `src/zt_service/resources`
-are checked for consistency. Fixture data is synthetic.
+are checked for consistency. Fixture data is synthetic. Migration
+`002_table_documentation.sql` documents each table in PostgreSQL metadata
+while preserving the already-applied initial migration checksum.
 
 Licensed under the MIT license.
 
 ## Verification scope
 
-CI runs Ruff lint and format checks, Bandit on application source, pip-audit on
-the installed dependency set, unit tests with line and branch coverage, and a
-fresh Docker deployment test. The integration suite covers pagination, all
-status transitions, metadata round trips, conflicting edits, idempotent retry,
-dependency-cycle rollback, SQL-like input as literal data, and persistence.
-Unit cases cover malformed bodies and cursors, request-size and integer
-boundaries, missing preconditions, redacted database failures and CLI errors.
+CI runs Ruff lint and format checks, Mypy type checks, 100% docstring
+coverage checks, Bandit and pip-audit. Pytest and pytest-asyncio exercise the
+CLI, validation boundaries and asynchronous service. Pytest-cov measures line
+and branch coverage across unit tests and in-process FastAPI requests backed
+by the disposable PostgreSQL database. The combined coverage gate is 95%.
 
-The unit coverage report measures the unit run. The live integration suite
-runs separately against Gunicorn and PostgreSQL. Passing checks provide
-regression evidence for those cases. Load testing, authorization testing,
-external penetration testing, and cross-platform runtime testing remain pending.
-Authentication and authorization require their own tests when implemented.
+The deployment suite also runs the frozen contract fixtures through Uvicorn,
+tests simultaneous client writes, and recreates the containers to verify
+persistence. Regression cases cover pagination, status transitions, metadata,
+conflicts, idempotent retry, failed migration rollback, migration checksum
+validation, dependency cycles, literal SQL-like inputs, bounded JSON bodies,
+integer boundaries, terminal control characters and redacted errors.
+
+`make test` runs the full gate and requires Docker, Compose, Python and uv.
+`make test-unit` provides fast feedback and skips cases requiring the disposable
+database. `make check` is an alias for `make test`. Coverage artifacts from
+the full suite are saved by CI.
+
+Load testing, authorization testing, external penetration testing and additional
+runtime platforms remain pending. Authentication and authorization require
+their own tests when implemented.
 The current Compose setup shares the PostgreSQL bootstrap role with the API
 and migration job. Separating a restricted application role from the migration
 role is also pending before production hardening.
@@ -172,8 +194,11 @@ commit-SHA tag, source metadata, a software bill of materials and build
 provenance. Currently published builds target Linux amd64.
 
 The publish job uses GitHub's temporary token with package-write permission.
-GHCR packages start private. For a public release, configure package visibility
-and verify an anonymous pull after the first publication.
+GHCR images follow repository visibility. Keep images private for a private
+repository. For a public repository, make the images public and verify an
+anonymous pull. GHCR initially creates private packages even for public
+repositories, so verify package visibility after first publication and whenever
+the repository visibility changes.
 
 Use the digest references recorded in the workflow summary to select a release
 in the deployment's local environment file.

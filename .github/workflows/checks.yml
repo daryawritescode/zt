@@ -16,14 +16,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install uv==0.13.10
-      - run: make check
-      - name: Save unit coverage
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: unit-coverage
-          path: .coverage
-          include-hidden-files: true
+      - run: make lint security check-contract test-unit
 
   deployment:
     runs-on: ubuntu-latest
@@ -34,3 +27,12 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install uv==0.13.10
       - run: make test-deployment
+      - name: Save coverage
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-coverage
+          path: |
+            .coverage
+            coverage.xml
+          include-hidden-files: true
