@@ -1,4 +1,5 @@
 """Terminal presentation for Markdown task titles."""
+
 import os
 import re
 import shutil
@@ -24,6 +25,7 @@ def inline(text):
         if label:
             return f"{styled(label, '4')} ({url})"
         return styled(emphasis, "3")
+
     return INLINE.sub(render, text)
 
 

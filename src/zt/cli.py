@@ -1,7 +1,9 @@
 """Command-line interface for the zt service."""
+
 import argparse
 import shlex
 import sys
+
 from . import api
 
 SECTIONS = ("Now", "Next", "Backburner", "Done")
@@ -32,7 +34,11 @@ def execute(argv):
         api.list_tasks(args, SECTIONS)
     elif args.command == "add":
         catalog = api.projects()
-        project_id = api.resolve_project(args.project, catalog) if args.project else choose_api_project(catalog)
+        project_id = (
+            api.resolve_project(args.project, catalog)
+            if args.project
+            else choose_api_project(catalog)
+        )
         if not all((args.text, args.loe, args.description)):
             prompt_task_details(args)
         if args.loe not in {"XS", "S", "M", "L", "XL", "TBD"}:
@@ -76,6 +82,7 @@ def choose(prompt, options):
             return exact[0]
         print(f"Choose 1–{len(options)}, or enter a listed name.")
 
+
 def choose_api_project(catalog):
     categories = {}
     for project in catalog:
@@ -87,9 +94,12 @@ def choose_api_project(catalog):
     print(f"\n{category} projects")
     projects = categories[category]
     names = [project["name"] for project in projects]
-    labels = names if len(set(names)) == len(names) else [f"{p['name']} [{p['id']}]" for p in projects]
+    labels = (
+        names if len(set(names)) == len(names) else [f"{p['name']} [{p['id']}]" for p in projects]
+    )
     selected = choose("Project number: ", labels)
     return projects[labels.index(selected)]["id"]
+
 
 def prompt_task_details(args):
     title = " ".join(args.text).strip() or input("Task title: ").strip()

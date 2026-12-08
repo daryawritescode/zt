@@ -22,3 +22,26 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 zt_service = ["resources/*"]
+
+[dependency-groups]
+dev = [
+    "bandit>=1.9.4",
+    "coverage>=7.18.0",
+    "pip-audit>=2.10.1",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-include = ["scripts/check-contract", "scripts/configure", "scripts/test-deployment"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
+
+[tool.coverage.run]
+source = ["zt", "zt_service"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true

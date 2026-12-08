@@ -1,4 +1,5 @@
 """Database setup and administrative commands."""
+
 import argparse
 import hashlib
 import os
@@ -22,7 +23,9 @@ def migrate():
     checksum = hashlib.sha256(script.encode()).hexdigest()
     with connect() as db:
         db.execute("SELECT pg_advisory_xact_lock(927401)")
-        db.execute("CREATE TABLE IF NOT EXISTS schema_migrations (version text PRIMARY KEY, checksum text NOT NULL)")
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS schema_migrations (version text PRIMARY KEY, checksum text NOT NULL)"
+        )
         row = db.execute("SELECT checksum FROM schema_migrations WHERE version = '001'").fetchone()
         if row:
             if row["checksum"] != checksum:
@@ -47,9 +50,14 @@ def main():
         migrate()
     else:
         with connect() as db:
-            db.execute("INSERT INTO task_prefixes (prefix) VALUES (%s) ON CONFLICT DO NOTHING", (args.prefix,))
-            db.execute("INSERT INTO projects (id, name, category, task_prefix, priority) VALUES (%s,%s,%s,%s,%s)",
-                       (args.id, args.name, args.category, args.prefix, args.priority))
+            db.execute(
+                "INSERT INTO task_prefixes (prefix) VALUES (%s) ON CONFLICT DO NOTHING",
+                (args.prefix,),
+            )
+            db.execute(
+                "INSERT INTO projects (id, name, category, task_prefix, priority) VALUES (%s,%s,%s,%s,%s)",
+                (args.id, args.name, args.category, args.prefix, args.priority),
+            )
 
 
 if __name__ == "__main__":

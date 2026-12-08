@@ -36,7 +36,8 @@ install: install-cli
 install-cli:
 	./scripts/install-cli
 test:
-	uv run --locked --extra service python -m unittest discover -s tests
+	uv run --locked --extra service coverage run -m unittest discover -s tests
+	uv run --locked coverage report
 	$(MAKE) check-contract
 check-contract:
 	uv run --script scripts/check-contract
@@ -46,3 +47,20 @@ install-container:
 	install -m 755 scripts/zt-container "$(BIN_DIR)/zt"
 test-deployment:
 	./scripts/test-deployment
+
+.PHONY: lint format security check
+lint:
+	uv run --locked ruff check .
+	uv run --locked ruff format --check .
+format:
+	uv run --locked ruff check --fix .
+	uv run --locked ruff format .
+security:
+	uv run --locked --extra service bandit -r src -q
+	uv run --locked --extra service pip-audit --skip-editable --cache-dir .cache/pip-audit
+check: lint test security
+
+.PHONY: deploy-release
+deploy-release:
+	./scripts/compose pull db migrate api
+	./scripts/compose up --no-build -d --wait api
