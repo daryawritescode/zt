@@ -6,8 +6,8 @@ x-service: &service
     target: service
   environment:
     PGHOST: db
-    PGUSER: zt
-    PGDATABASE: zt
+    PGUSER: ${POSTGRES_USER:-zt}
+    PGDATABASE: ${POSTGRES_DB:-zt}
     PGPASSWORD: ${POSTGRES_PASSWORD:?Run make configure first}
   networks: [database]
   read_only: true
@@ -19,13 +19,13 @@ services:
   db:
     image: postgres:16-alpine@sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf
     environment:
-      POSTGRES_USER: zt
-      POSTGRES_DB: zt
+      POSTGRES_USER: ${POSTGRES_USER:-zt}
+      POSTGRES_DB: ${POSTGRES_DB:-zt}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run make configure first}
     volumes: [postgres-data:/var/lib/postgresql/data]
     networks: [database]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U zt -d zt"]
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 5s
       timeout: 5s
       retries: 20

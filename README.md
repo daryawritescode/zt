@@ -20,6 +20,12 @@ make status
 ```
 
 Configuration creates a mode-600 `.env` with a random database password.
+Set `POSTGRES_USER` and `POSTGRES_DB` in the environment file to choose the
+database role and database name. Both default to `zt`. The API, migration job
+and database health check use the same values. These settings initialize a new
+database volume. For an existing volume, rename the role or database in
+PostgreSQL before updating the corresponding setting.
+
 Existing configuration is preserved. `ENV_FILE=/path/to/settings.env` selects
 a different local configuration file. Docker builds exclude environment files,
 Git metadata and local data. Application images run as an unprivileged user.

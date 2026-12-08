@@ -33,10 +33,14 @@ def main():
     project = "zt-test-" + secrets.token_hex(4)
     with tempfile.TemporaryDirectory(prefix="zt-test-") as directory:
         config = Path(directory) / ".env"
-        config.write_text("POSTGRES_PASSWORD=" + secrets.token_hex(32) + "\nZT_PORT=0\n")
+        config.write_text("POSTGRES_USER=task_owner\nPOSTGRES_DB=task_register\n"
+                          "POSTGRES_PASSWORD=" + secrets.token_hex(32) + "\nZT_PORT=0\n")
         config.chmod(0o600)
         env = {**os.environ, "ENV_FILE": str(config), "COMPOSE_PROJECT_NAME": project, "ZT_PORT": "0",
                "ZT_BIND_ADDRESS": "127.0.0.1"}
+        # Exercise the custom names from the test environment file.
+        env.pop("POSTGRES_USER", None)
+        env.pop("POSTGRES_DB", None)
         compose = [str(ROOT / "scripts/compose")]
 
         def run(*args, **kwargs):
