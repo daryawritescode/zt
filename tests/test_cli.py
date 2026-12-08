@@ -1,0 +1,55 @@
+import json
+import os
+import unittest
+from contextlib import redirect_stdout
+from io import BytesIO, StringIO
+from unittest.mock import patch
+from urllib.error import HTTPError, URLError
+
+from zt.cli import execute
+
+
+class ClientTests(unittest.TestCase):
+    def setUp(self):
+        env = patch.dict(os.environ, ZT_API_ORIGIN="https://example.invalid")
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_create_retries_original_key_and_payload(self):
+        project = {"id": "example", "name": "Example", "category": "General"}
+        result = {"id": "TASK-01", "title": "Review", "status": "Next"}
+        with patch("urllib.request.urlopen") as fetch, redirect_stdout(StringIO()):
+            fetch.side_effect = [
+                BytesIO(json.dumps({"items": [project], "next_cursor": None}).encode()),
+                URLError("lost response"),
+                BytesIO(json.dumps(result).encode()),
+            ]
+            execute(["task", "add", "Review", "--project", "example", "--loe", "S",
+                     "--description", "Review results"])
+        first, retry = [call.args[0] for call in fetch.call_args_list[1:]]
+        self.assertEqual(first.get_method(), "POST")
+        self.assertTrue(first.get_header("Idempotency-key"))
+        self.assertEqual(first.headers, retry.headers)
+        self.assertEqual(first.data, retry.data)
+        self.assertEqual(json.loads(first.data)["project_id"], "example")
+
+    def test_conflict_reads_current_task_without_second_write(self):
+        initial = {"id": "TASK-01", "title": "Review", "status": "Next", "revision": 1}
+        current = dict(initial, status="Now", revision=2)
+        conflict = HTTPError("https://example.invalid", 412, "Conflict", {},
+                             BytesIO(b'{"error":{"message":"stale"}}'))
+        with patch("urllib.request.urlopen") as fetch:
+            fetch.side_effect = [BytesIO(json.dumps(initial).encode()), conflict,
+                                 BytesIO(json.dumps(current).encode())]
+            with self.assertRaisesRegex(ValueError, "revision 2"):
+                execute(["done", "TASK-01"])
+        self.assertEqual([call.args[0].get_method() for call in fetch.call_args_list],
+                         ["GET", "PATCH", "GET"])
+
+    def test_next_page_command_is_accepted_by_parser(self):
+        with patch("urllib.request.urlopen") as fetch, redirect_stdout(StringIO()) as output:
+            fetch.return_value = BytesIO(b'{"items":[],"next_cursor":"next"}')
+            execute(["list"])
+        command = output.getvalue().split("Next page: ")[1].strip().split()
+        with patch("urllib.request.urlopen", return_value=BytesIO(b'{"items":[],"next_cursor":null}')):
+            execute(command[1:])
