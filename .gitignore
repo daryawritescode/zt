@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local deployment settings and credentials
+.env.*
+!.env.example
+*.pem
+*.key

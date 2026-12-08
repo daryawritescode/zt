@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zt-task-client"
+version = "0.1.0"
+description = "A portable CLI for a shared task service"
+requires-python = ">=3.12"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+
+[project.scripts]
+zt = "zt.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
