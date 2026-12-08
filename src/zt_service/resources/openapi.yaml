@@ -1,0 +1,716 @@
+openapi: 3.1.0
+info:
+  title: zt task service
+  version: 1.0.0
+  description: Project and task register. See the accompanying contract for transition,
+    concurrency and replay semantics.
+servers:
+- url: /
+paths:
+  /v1/openapi.json:
+    get:
+      operationId: getOpenApi
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - openapi
+                - paths
+                - info
+        '503':
+          $ref: '#/components/responses/service_unavailable'
+  /v1/projects:
+    get:
+      operationId: listProjects
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectPage'
+        '400':
+          $ref: '#/components/responses/invalid_request'
+        '503':
+          $ref: '#/components/responses/service_unavailable'
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          minLength: 1
+      - name: category
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/Category'
+  /v1/projects/{id}:
+    get:
+      operationId: getProject
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '400':
+          $ref: '#/components/responses/invalid_request'
+        '404':
+          $ref: '#/components/responses/not_found'
+        '503':
+          $ref: '#/components/responses/service_unavailable'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+  /v1/tasks:
+    get:
+      operationId: listTasks
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskPage'
+        '400':
+          $ref: '#/components/responses/invalid_request'
+        '503':
+          $ref: '#/components/responses/service_unavailable'
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          minLength: 1
+      - name: project_id
+        in: query
+        required: false
+        schema:
+          type: string
+          minLength: 1
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: array
+          items:
+            $ref: '#/components/schemas/Status'
+          minItems: 1
+        style: form
+        explode: false
+      - name: priority
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - P1
+          - P2
+          - P3
+      - name: loe
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/Effort'
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Case-insensitive literal substring of ID or title.
+    post:
+      operationId: createTask
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+                format: uri-reference
+            ETag:
+              required: true
+              schema:
+                $ref: '#/components/schemas/ETag'
+        '400':
+          $ref: '#/components/responses/invalid_request'
+        '409':
+          $ref: '#/components/responses/idempotency_conflict'
+        '422':
+          $ref: '#/components/responses/validation_error'
+        '503':
+          $ref: '#/components/responses/service_unavailable'
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Reuse the same key and inputs when retrying an operation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTask'
+  /v1/tasks/{id}:
+    get:
+      operationId: getTask
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+          headers:
+            ETag:
+              required: true
+              schema:
+                $ref: '#/components/schemas/ETag'
+        '400':
+          $ref: '#/components/responses/invalid_request'
+        '404':
+          $ref: '#/components/responses/not_found'
+        '503':
+          $ref: '#/components/responses/service_unavailable'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+    patch:
+      operationId: updateTask
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+          headers:
+            ETag:
+              required: true
+              schema:
+                $ref: '#/components/schemas/ETag'
+        '400':
+          $ref: '#/components/responses/invalid_request'
+        '404':
+          $ref: '#/components/responses/not_found'
+        '409':
+          $ref: '#/components/responses/idempotency_conflict'
+        '412':
+          $ref: '#/components/responses/stale_revision'
+        '422':
+          $ref: '#/components/responses/validation_error'
+        '428':
+          $ref: '#/components/responses/precondition_required'
+        '503':
+          $ref: '#/components/responses/service_unavailable'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Reuse the same key and inputs when retrying an operation.
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          $ref: '#/components/schemas/ETag'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchTask'
+  /v1/tasks/{id}/history:
+    get:
+      operationId: listTaskHistory
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryEventPage'
+        '400':
+          $ref: '#/components/responses/invalid_request'
+        '404':
+          $ref: '#/components/responses/not_found'
+        '503':
+          $ref: '#/components/responses/service_unavailable'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          minLength: 1
+components:
+  schemas:
+    Category:
+      type: string
+      enum:
+      - General
+      - Products
+      - Labs
+    Status:
+      type: string
+      enum:
+      - Now
+      - Next
+      - Backburner
+      - Done
+    Effort:
+      type: string
+      enum:
+      - XS
+      - S
+      - M
+      - L
+      - XL
+      - TBD
+    Priority:
+      enum:
+      - P1
+      - P2
+      - P3
+      - null
+    Revision:
+      type: integer
+      minimum: 1
+    ETag:
+      type: string
+      pattern: ^"[1-9][0-9]*"$
+    Source:
+      type: object
+      properties:
+        label:
+          type: string
+        href:
+          type: string
+      required:
+      - label
+      - href
+    Project:
+      type: object
+      properties:
+        id:
+          type: string
+          minLength: 1
+        name:
+          type: string
+        category:
+          $ref: '#/components/schemas/Category'
+        priority:
+          $ref: '#/components/schemas/Priority'
+        task_prefix:
+          type: string
+          minLength: 1
+      required:
+      - id
+      - name
+      - category
+      - priority
+      - task_prefix
+    Task:
+      type: object
+      properties:
+        id:
+          type: string
+          minLength: 1
+        project_id:
+          type: string
+          minLength: 1
+        title:
+          type: string
+          pattern: ^(?![\s\S]*[\r\n])(?=[\s\S]*\S)
+        description:
+          type: string
+          pattern: \S
+        loe:
+          $ref: '#/components/schemas/Effort'
+        status:
+          $ref: '#/components/schemas/Status'
+        priority:
+          $ref: '#/components/schemas/Priority'
+        notes:
+          type: array
+          items:
+            type: string
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/Source'
+        dependencies:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          uniqueItems: true
+        revision:
+          $ref: '#/components/schemas/Revision'
+      required:
+      - id
+      - project_id
+      - title
+      - description
+      - loe
+      - status
+      - priority
+      - notes
+      - sources
+      - dependencies
+      - revision
+    CreateTask:
+      type: object
+      properties:
+        project_id:
+          type: string
+          minLength: 1
+        title:
+          type: string
+          pattern: ^(?![\s\S]*[\r\n])(?=[\s\S]*\S)
+        description:
+          type: string
+          pattern: \S
+        loe:
+          $ref: '#/components/schemas/Effort'
+        status:
+          type: string
+          enum:
+          - Now
+          - Next
+          default: Next
+        priority:
+          $ref: '#/components/schemas/Priority'
+        notes:
+          type: array
+          items:
+            type: string
+        sources:
+          type: array
+          items:
+            type: object
+            properties:
+              label:
+                type: string
+              href:
+                type: string
+            required:
+            - label
+            - href
+            additionalProperties: false
+        dependencies:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          uniqueItems: true
+      required:
+      - project_id
+      - title
+      - description
+      - loe
+      additionalProperties: false
+    PatchTask:
+      type: object
+      properties:
+        title:
+          type: string
+          pattern: ^(?![\s\S]*[\r\n])(?=[\s\S]*\S)
+        description:
+          type: string
+          pattern: \S
+        loe:
+          $ref: '#/components/schemas/Effort'
+        status:
+          $ref: '#/components/schemas/Status'
+        priority:
+          $ref: '#/components/schemas/Priority'
+        notes:
+          type: array
+          items:
+            type: string
+        sources:
+          type: array
+          items:
+            type: object
+            properties:
+              label:
+                type: string
+              href:
+                type: string
+            required:
+            - label
+            - href
+            additionalProperties: false
+        dependencies:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          uniqueItems: true
+      additionalProperties: false
+      minProperties: 1
+    HistoryEvent:
+      type: object
+      properties:
+        revision:
+          $ref: '#/components/schemas/Revision'
+        at:
+          type: string
+          format: date-time
+        action:
+          type: string
+          enum:
+          - created
+          - updated
+          - imported
+        origin:
+          type: string
+        task:
+          $ref: '#/components/schemas/Task'
+      required:
+      - revision
+      - at
+      - action
+      - origin
+      - task
+    ProjectPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Project'
+        next_cursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - items
+      - next_cursor
+    TaskPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Task'
+        next_cursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - items
+      - next_cursor
+    HistoryEventPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/HistoryEvent'
+        next_cursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - items
+      - next_cursor
+  responses:
+    invalid_request:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code:
+                    const: invalid_request
+                  message:
+                    type: string
+                required:
+                - code
+                - message
+            required:
+            - error
+    not_found:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code:
+                    const: not_found
+                  message:
+                    type: string
+                required:
+                - code
+                - message
+            required:
+            - error
+    idempotency_conflict:
+      description: Idempotency conflict
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code:
+                    const: idempotency_conflict
+                  message:
+                    type: string
+                required:
+                - code
+                - message
+            required:
+            - error
+    stale_revision:
+      description: Stale revision
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code:
+                    const: stale_revision
+                  message:
+                    type: string
+                  current_revision:
+                    $ref: '#/components/schemas/Revision'
+                required:
+                - code
+                - message
+                - current_revision
+            required:
+            - error
+    validation_error:
+      description: Validation error
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code:
+                    const: validation_error
+                  message:
+                    type: string
+                required:
+                - code
+                - message
+            required:
+            - error
+    precondition_required:
+      description: Precondition required
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code:
+                    const: precondition_required
+                  message:
+                    type: string
+                required:
+                - code
+                - message
+            required:
+            - error
+    service_unavailable:
+      description: Service unavailable
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code:
+                    const: service_unavailable
+                  message:
+                    type: string
+                required:
+                - code
+                - message
+            required:
+            - error
