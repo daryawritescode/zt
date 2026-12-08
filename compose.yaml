@@ -1,0 +1,59 @@
+x-service: &service
+  image: ${ZT_SERVICE_IMAGE:-zt-service:0.1.0}
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+    target: service
+  environment:
+    PGHOST: db
+    PGUSER: zt
+    PGDATABASE: zt
+    PGPASSWORD: ${POSTGRES_PASSWORD:?Run make configure first}
+  networks: [database]
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  db:
+    image: postgres:16-alpine@sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf
+    environment:
+      POSTGRES_USER: zt
+      POSTGRES_DB: zt
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run make configure first}
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    networks: [database]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zt -d zt"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+  migrate:
+    <<: *service
+    command: ["python", "-m", "zt_service.db", "migrate"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+  api:
+    <<: *service
+    networks: [database, ingress]
+    ports: ["${ZT_BIND_ADDRESS:-127.0.0.1}:${ZT_PORT:-8000}:8000"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8000/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+networks:
+  ingress:
+  database:
+    internal: true
+volumes:
+  postgres-data:
