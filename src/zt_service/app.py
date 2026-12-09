@@ -19,7 +19,7 @@ from pydantic import ValidationError
 from .db import RESOURCES, configure_connection, connection_options
 from .models import CreateTask, PatchTask
 
-SPEC = yaml.safe_load(RESOURCES.joinpath("openapi.yaml").read_text())
+SPEC: dict[str, Any] = yaml.safe_load(RESOURCES.joinpath("openapi.yaml").read_text())
 MAX_BODY = 1024 * 1024
 MAX_REVISION = 9223372036854775807
 
@@ -232,7 +232,8 @@ async def tasks(request: Request) -> dict[str, Any]:
             "($2::text IS NULL OR priority = $2) AND "
             "($3::text IS NULL OR loe = $3) AND "
             "($4::text[] IS NULL OR status = ANY($4)) AND "
-            "($5::text IS NULL OR strpos(lower(id), lower($5)) > 0 OR strpos(lower(title), lower($5)) > 0) AND "
+            "($5::text IS NULL OR strpos(lower(id), lower($5)) > 0 OR strpos(lower(title), "
+            "lower($5)) > 0) AND "
             "($6::text IS NULL OR id > $6) ORDER BY id LIMIT $7",
             filters.get("project_id"),
             filters.get("priority"),
@@ -280,7 +281,8 @@ async def save_task(db: asyncpg.Connection, value: dict[str, Any]) -> None:
         "INSERT INTO tasks (id,project_id,title,description,loe,status,priority,revision,notes) "
         "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (id) DO UPDATE SET "
         "title=EXCLUDED.title, description=EXCLUDED.description, loe=EXCLUDED.loe, "
-        "status=EXCLUDED.status, priority=EXCLUDED.priority, revision=EXCLUDED.revision, notes=EXCLUDED.notes",
+        "status=EXCLUDED.status, priority=EXCLUDED.priority, "
+        "revision=EXCLUDED.revision, notes=EXCLUDED.notes",
         identifier,
         value["project_id"],
         value["title"],
@@ -304,7 +306,8 @@ async def save_task(db: asyncpg.Connection, value: dict[str, Any]) -> None:
     for dependency in value["dependencies"]:
         await db.execute("INSERT INTO task_dependencies VALUES ($1,$2)", identifier, dependency)
     cycle = await db.fetchrow(
-        "WITH RECURSIVE reachable(id) AS (SELECT depends_on FROM task_dependencies WHERE task_id = $1 "
+        "WITH RECURSIVE reachable(id) AS (SELECT depends_on FROM task_dependencies WHERE "
+        "task_id = $1 "
         "UNION SELECT d.depends_on FROM task_dependencies d JOIN reachable r ON d.task_id = r.id) "
         "SELECT 1 FROM reachable WHERE id = $1",
         identifier,
@@ -324,12 +327,12 @@ async def read_body(request: Request) -> Any:
         data.extend(chunk)
     try:
         return json.loads(data)
-    except (ValueError, UnicodeError):
+    except (ValueError, UnicodeError, RecursionError):
         invalid("Supply JSON")
 
 
 async def write(request: Request, identifier: str | None = None) -> JSONResponse:
-    """Commit a validated edit, history and replay record atomically under the service write lock."""
+    """Commit an edit, history and replay record atomically under the database write lock."""
     try:
         key = UUID(request.headers.get("Idempotency-Key", ""))
     except ValueError:
@@ -397,7 +400,8 @@ async def write(request: Request, identifier: str | None = None) -> JSONResponse
         if changed:
             await save_task(db, value)
             await db.execute(
-                "INSERT INTO task_history (task_id, revision, action, origin, task) VALUES ($1,$2,$3,'api',$4)",
+                "INSERT INTO task_history (task_id, revision, action, origin, task) "
+                "VALUES ($1,$2,$3,'api',$4)",
                 identifier,
                 value["revision"],
                 "created" if creating else "updated",

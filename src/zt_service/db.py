@@ -48,7 +48,8 @@ async def migrate() -> None:
     async with connect() as db, db.transaction():
         await db.execute("SELECT pg_advisory_xact_lock(927401)")
         await db.execute(
-            "CREATE TABLE IF NOT EXISTS schema_migrations (version text PRIMARY KEY, checksum text NOT NULL)"
+            "CREATE TABLE IF NOT EXISTS schema_migrations (version text PRIMARY KEY, checksum "
+            "text NOT NULL)"
         )
         for path in scripts:
             version = path.name.split("_", 1)[0]
@@ -74,7 +75,8 @@ async def add_project(args: argparse.Namespace) -> None:
             "INSERT INTO task_prefixes (prefix) VALUES ($1) ON CONFLICT DO NOTHING", args.prefix
         )
         await db.execute(
-            "INSERT INTO projects (id, name, category, task_prefix, priority) VALUES ($1,$2,$3,$4,$5)",
+            "INSERT INTO projects (id, name, category, task_prefix, priority) "
+            "VALUES ($1,$2,$3,$4,$5)",
             args.id,
             args.name,
             args.category,

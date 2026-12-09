@@ -11,7 +11,7 @@ import pytest
 
 from zt_service.db import RESOURCES
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 KEY = {"Idempotency-Key": "00000000-0000-4000-8000-000000000001"}
 VALID = {"project_id": "example", "title": "Task", "description": "Details", "loe": "S"}
 
@@ -160,3 +160,18 @@ async def test_contract_endpoint(client):
     response = await client.get("/v1/openapi.json")
     assert response.status_code == 200
     assert response.json()["openapi"] == "3.1.0"
+
+
+@pytest.mark.parametrize(
+    ("content", "statuses"),
+    [(b'"\xff"', {400}), (b"[" * 2000 + b"0" + b"]" * 2000, {400, 422})],
+)
+async def test_invalid_encoding_and_excessive_json_depth(client, content, statuses):
+    """Return a client error for hostile JSON rather than an unhandled server exception."""
+    response = await client.post(
+        "/v1/tasks", content=content, headers={**KEY, "Content-Type": "application/json"}
+    )
+    # Python versions differ in JSON decoder recursion limits. If decoding
+    # succeeds, strict model validation still rejects the non-object payload.
+    assert response.status_code in statuses
+    assert response.json()["error"]["code"] in {"invalid_request", "validation_error"}

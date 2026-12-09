@@ -74,7 +74,7 @@ async def test_admin_project_creation(database_client):
 
 
 def test_admin_command_dispatch(monkeypatch):
-    """Dispatch migration and project commands through the synchronous administration entry point."""
+    """Dispatch migration and project commands through the administration entry point."""
     migrate = AsyncMock()
     add = AsyncMock()
     monkeypatch.setattr(db, "migrate", migrate)

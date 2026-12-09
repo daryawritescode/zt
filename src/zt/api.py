@@ -173,7 +173,10 @@ def resolve_project(value: str, project_list: list[dict[str, Any]]) -> str:
     matches = [p for p in project_list if value == p["name"]]
     if len(matches) != 1:
         raise ValueError("Supply a unique project name or project ID from the service.")
-    return matches[0]["id"]
+    identifier = matches[0]["id"]
+    if not isinstance(identifier, str):
+        raise ValueError("zt API returned a non-string project ID")
+    return identifier
 
 
 def add_task(args: AddOptions, project_id: str) -> None:

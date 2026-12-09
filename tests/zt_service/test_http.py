@@ -105,7 +105,7 @@ class TestHttp:
         assert history["items"][-1]["task"] == task
 
     async def test_failed_dependency_write_can_retry_same_key(self):
-        """Rollback invalid dependencies and allow a corrected request to reuse the unconsumed key."""
+        """Roll back invalid dependencies and let a corrected request reuse the unconsumed key."""
         task = await self.create()
         path = "/v1/tasks/" + task["id"]
         key = {"If-Match": '"1"', "Idempotency-Key": str(uuid4())}
@@ -191,3 +191,56 @@ class TestHttp:
         assert (await self.call("/v1/projects?category=invalid"))[0] == 400
         assert (await self.call("/v1/projects/missing"))[0] == 404
         assert (await self.call("/healthz"))[1] == {"status": "ok"}
+
+    async def test_replay_survives_later_updates(self):
+        """Return the original committed response without overwriting later task revisions."""
+        task = await self.create()
+        path = "/v1/tasks/" + task["id"]
+        key = {"Idempotency-Key": str(uuid4()), "If-Match": '"1"'}
+        first = await self.call(path, {"status": "Now"}, method="PATCH", headers=key)
+        later = await self.call(
+            path, {"status": "Done"}, method="PATCH", headers={"If-Match": '"2"'}
+        )
+        replay = await self.call(path, {"status": "Now"}, method="PATCH", headers=key)
+        assert replay[:2] == first[:2]
+        assert replay[2]["etag"] == first[2]["etag"]
+        assert (await self.call(path))[1] == later[1]
+        history = (await self.call(path + "/history"))[1]["items"]
+        assert [item["task"]["revision"] for item in history] == [1, 2, 3]
+
+    async def test_late_failure_rolls_back_task_history_and_replay(self):
+        """A replay insert failure must roll back the earlier task and audit writes."""
+        from zt_service.db import connect
+
+        task = await self.create()
+        path = "/v1/tasks/" + task["id"]
+        key = str(uuid4())
+        headers = {"Idempotency-Key": key, "If-Match": '"1"'}
+        # Restrict the injected constraint to this unique test key. The database
+        # is disposable and this test always removes the fault before retrying.
+        async with connect() as db:
+            await db.execute(
+                "ALTER TABLE idempotency_records ADD CONSTRAINT test_replay_failure "
+                f"CHECK (key <> '{key}'::uuid)"
+            )
+        try:
+            failed = await self.call(path, {"notes": ["atomic"]}, method="PATCH", headers=headers)
+            assert failed[0] == 422
+            assert (await self.call(path))[1] == task
+            assert len((await self.call(path + "/history"))[1]["items"]) == 1
+            async with connect() as db:
+                assert (
+                    await db.fetchval(
+                        "SELECT count(*) FROM idempotency_records WHERE key = $1", key
+                    )
+                    == 0
+                )
+        finally:
+            async with connect() as db:
+                await db.execute(
+                    "ALTER TABLE idempotency_records DROP CONSTRAINT test_replay_failure"
+                )
+        retry = await self.call(path, {"notes": ["atomic"]}, method="PATCH", headers=headers)
+        assert retry[0] == 200
+        assert retry[1]["revision"] == 2
+        assert len((await self.call(path + "/history"))[1]["items"]) == 2
