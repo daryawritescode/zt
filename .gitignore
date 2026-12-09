@@ -227,3 +227,6 @@ __marimo__/
 !.env.example
 *.pem
 *.key
+
+# Local editor recovery files
+*.swp

@@ -1,0 +1,24 @@
+[project]
+name = "zt-docs"
+version = "0.1.0"
+description = "Shared locked documentation build and lint toolchain for product documentation"
+requires-python = ">=3.12"
+dependencies = [
+    "interrogate==1.7.0",
+    "mkdocstrings[python]==1.0.4",
+    "pymarkdownlnt==0.9.42",
+    "pymdown-extensions==11.0.2",
+    "zensical==0.1.3",
+]
+
+[tool.uv]
+package = false
+
+[tool.interrogate]
+fail-under = 100
+verbose = 1
+ignore-private = false
+ignore-magic = false
+ignore-init-method = false
+ignore-init-module = false
+exclude = ["**/generated/**", "**/tests/**"]

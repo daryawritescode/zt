@@ -21,21 +21,21 @@ build: build-cli build-service
 build-cli:
 	docker build -f docker/Dockerfile --target cli -t "$(CLI_IMAGE)" .
 build-service:
-	./scripts/compose build api
+	./scripts/compose.sh build api
 deploy:
-	./scripts/compose up --build -d --wait api
+	./scripts/compose.sh up --build -d --wait api
 down:
-	./scripts/compose down
+	./scripts/compose.sh down
 logs:
-	./scripts/compose logs -f api
+	./scripts/compose.sh logs -f api
 status:
-	./scripts/compose ps -a
+	./scripts/compose.sh ps -a
 migrate:
-	./scripts/compose run --rm migrate
+	./scripts/compose.sh run --rm migrate
 install: install-cli
 install-cli:
-	./scripts/install-cli
-test: lint security check-contract test-deployment
+	./scripts/install-cli.sh
+test: lint security check-contract test-deployment docs package-check
 test-unit:
 	uv run --locked --extra service pytest -q
 check-contract:
@@ -43,7 +43,7 @@ check-contract:
 
 install-container:
 	install -d "$(BIN_DIR)"
-	install -m 755 scripts/zt-container "$(BIN_DIR)/zt"
+	install -m 755 scripts/zt-container.sh "$(BIN_DIR)/zt"
 test-deployment:
 	./scripts/test-deployment
 
@@ -63,7 +63,13 @@ check: test
 
 .PHONY: deploy-release
 deploy-release:
-	./scripts/compose pull db migrate api
-	./scripts/compose up --no-build -d --wait api
+	./scripts/compose.sh pull db migrate api
+	./scripts/compose.sh up --no-build -d --wait api
 
 .PHONY: test-unit
+
+.PHONY: docs package-check
+docs:
+	./scripts/docs.sh check
+package-check:
+	uv build

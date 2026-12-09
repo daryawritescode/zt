@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install uv==0.13.10
-      - run: make lint security check-contract test-unit
+      - run: make lint security check-contract test-unit docs package-check
 
   deployment:
     runs-on: ubuntu-latest

@@ -60,7 +60,7 @@ def main():
         override.write_text(
             'services:\n  db:\n    networks: [database, ingress]\n    ports: ["127.0.0.1::5432"]\n'
         )
-        compose = [str(ROOT / "scripts/compose"), "-f", str(override)]
+        compose = [str(ROOT / "scripts/compose.sh"), "-f", str(override)]
 
         def run(*args, **kwargs):
             """Run a checked subprocess with the isolated deployment environment."""
