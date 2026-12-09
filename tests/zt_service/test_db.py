@@ -2,16 +2,18 @@
 
 import argparse
 import sys
+from pathlib import Path
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import asyncpg
+import httpx
 import pytest
 
 from zt_service import db
 
 
-async def test_migrations_and_comments(database_client):
+async def test_migrations_and_comments(database_client: httpx.AsyncClient) -> None:
     """Reapply migrations safely and expose table descriptions through PostgreSQL metadata."""
     await db.migrate()
     async with db.connect() as connection:
@@ -21,7 +23,9 @@ async def test_migrations_and_comments(database_client):
     assert "revision" in description
 
 
-async def test_changed_migration_rejected(database_client, monkeypatch, tmp_path):
+async def test_changed_migration_rejected(
+    database_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """Reject an edited applied migration and preserve the committed schema metadata."""
     for path in db.RESOURCES.iterdir():
         if path.name.endswith(".sql"):
@@ -35,7 +39,9 @@ async def test_changed_migration_rejected(database_client, monkeypatch, tmp_path
         assert await connection.fetchval("SELECT count(*) FROM schema_migrations") == 2
 
 
-async def test_failed_migration_rolls_back(database_client, monkeypatch, tmp_path):
+async def test_failed_migration_rolls_back(
+    database_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """Rollback both schema changes and migration records when a new SQL file fails."""
     for path in db.RESOURCES.iterdir():
         if path.name.endswith(".sql"):
@@ -51,7 +57,7 @@ async def test_failed_migration_rolls_back(database_client, monkeypatch, tmp_pat
         assert await connection.fetchval("SELECT count(*) FROM schema_migrations") == 2
 
 
-async def test_admin_project_creation(database_client):
+async def test_admin_project_creation(database_client: httpx.AsyncClient) -> None:
     """Create a project through administration and confirm the API can retrieve its values."""
     identifier = "project-" + uuid4().hex
     await db.add_project(
@@ -73,7 +79,7 @@ async def test_admin_project_creation(database_client):
         )
 
 
-def test_admin_command_dispatch(monkeypatch):
+def test_admin_command_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
     """Dispatch migration and project commands through the administration entry point."""
     migrate = AsyncMock()
     add = AsyncMock()
@@ -86,4 +92,6 @@ def test_admin_command_dispatch(monkeypatch):
         sys, "argv", ["zt-admin", "project-add", "example", "Example", "--prefix", "TASK"]
     )
     db.main()
+    assert add.await_args is not None
+    assert add.await_args is not None
     assert add.await_args.args[0].prefix == "TASK"

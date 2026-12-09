@@ -1,4 +1,4 @@
-"""Docstring completeness for the package, tests and extensionless Python scripts."""
+"""Docstring completeness for the package and extensionless Python scripts."""
 
 import ast
 from pathlib import Path
@@ -11,7 +11,7 @@ SOURCES += [ROOT / "scripts" / name for name in ("check-contract", "configure", 
 
 
 @pytest.mark.parametrize("path", SOURCES, ids=lambda path: str(path.relative_to(ROOT)))
-def test_python_definitions_have_docstrings(path):
+def test_python_definitions_have_docstrings(path: Path) -> None:
     """Require a docstring for every module, class and named function, including script helpers."""
     tree = ast.parse(path.read_text())
     missing = [] if ast.get_docstring(tree) else ["module"]

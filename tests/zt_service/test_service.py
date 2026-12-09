@@ -2,11 +2,13 @@
 
 import base64
 import json
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from unittest.mock import AsyncMock
 
 import asyncpg
+import httpx
 import pytest
 
 from zt_service.db import RESOURCES
@@ -16,7 +18,7 @@ KEY = {"Idempotency-Key": "00000000-0000-4000-8000-000000000001"}
 VALID = {"project_id": "example", "title": "Task", "description": "Details", "loe": "S"}
 
 
-def test_packaged_resources_match_sources():
+def test_packaged_resources_match_sources() -> None:
     """Keep the shipped contract and each immutable migration aligned with their source files."""
     assert (
         RESOURCES.joinpath("openapi.yaml").read_bytes() == (ROOT / "api/openapi.yaml").read_bytes()
@@ -41,14 +43,14 @@ def test_packaged_resources_match_sources():
         "loe=huge",
     ],
 )
-async def test_bad_queries(client, query):
+async def test_bad_queries(client: httpx.AsyncClient, query: str) -> None:
     """Reject malformed or unbounded query inputs before acquiring a database connection."""
     response = await client.get("/v1/tasks?" + query)
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "invalid_request"
 
 
-async def test_write_preconditions(client):
+async def test_write_preconditions(client: httpx.AsyncClient) -> None:
     """Require a UUID replay key and a strong revision precondition for updates."""
     assert (
         await client.patch("/v1/tasks/TASK-01", json={"status": "Now"}, headers=KEY)
@@ -71,7 +73,7 @@ async def test_write_preconditions(client):
         {**VALID, "sources": [{"label": "link", "href": "relative", "extra": True}]},
     ],
 )
-async def test_invalid_create_bodies(client, body):
+async def test_invalid_create_bodies(client: httpx.AsyncClient, body: object) -> None:
     """Enforce Pydantic types, field allowlists and content constraints."""
     response = await client.post(
         "/v1/tasks", content=json.dumps(body), headers={**KEY, "Content-Type": "application/json"}
@@ -82,7 +84,7 @@ async def test_invalid_create_bodies(client, body):
 @pytest.mark.parametrize(
     "body", [{}, {"title": None}, {"notes": None}, {"project_id": "different"}]
 )
-async def test_invalid_patch_bodies(client, body):
+async def test_invalid_patch_bodies(client: httpx.AsyncClient, body: object) -> None:
     """Reject empty patches, explicit null collections and changes to immutable fields."""
     response = await client.patch(
         "/v1/tasks/TASK-01", json=body, headers={**KEY, "If-Match": '"1"'}
@@ -90,13 +92,13 @@ async def test_invalid_patch_bodies(client, body):
     assert response.status_code == 422
 
 
-async def test_bad_json_and_size_limit(client):
+async def test_bad_json_and_size_limit(client: httpx.AsyncClient) -> None:
     """Reject malformed JSON, wrong content types and oversized streamed request bodies."""
     headers = {**KEY, "Content-Type": "application/json"}
     assert (await client.post("/v1/tasks", content="{", headers=headers)).status_code == 400
     assert (await client.post("/v1/tasks", content="x", headers=KEY)).status_code == 400
 
-    async def chunks():
+    async def chunks() -> AsyncIterator[bytes]:
         """Yield a chunked body exceeding the limit without a Content-Length header."""
         yield b"x" * (1024 * 1024)
         yield b"x"
@@ -107,7 +109,7 @@ async def test_bad_json_and_size_limit(client):
 @pytest.mark.parametrize(
     "revision", ['W/"1"', '"0"', '"-1"', '"9223372036854775808"', '"' + "1" * 5000 + '"']
 )
-async def test_invalid_revisions(client, revision):
+async def test_invalid_revisions(client: httpx.AsyncClient, revision: str) -> None:
     """Bound revision integers before they reach PostgreSQL."""
     response = await client.patch(
         "/v1/tasks/TASK-01", json={"status": "Now"}, headers={**KEY, "If-Match": revision}
@@ -115,7 +117,7 @@ async def test_invalid_revisions(client, revision):
     assert response.status_code == 400
 
 
-async def test_invalid_history_cursor(client):
+async def test_invalid_history_cursor(client: httpx.AsyncClient) -> None:
     """Reject a history revision larger than the PostgreSQL bigint range."""
     cursor = base64.urlsafe_b64encode(
         json.dumps({"filters": {}, "path": "/v1/tasks/TASK-01/history", "after": 2**64}).encode()
@@ -124,14 +126,18 @@ async def test_invalid_history_cursor(client):
 
 
 @pytest.mark.parametrize("error", [None, asyncpg.UndefinedTableError()])
-async def test_readiness_requires_migration_record(client, monkeypatch, error):
+async def test_readiness_requires_migration_record(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    error: asyncpg.UndefinedTableError | None,
+) -> None:
     """Return unavailable for both an absent migrations table and an absent version row."""
     db = AsyncMock()
     db.fetchrow.return_value = None
     db.fetchrow.side_effect = error
 
     @asynccontextmanager
-    async def database(*args, **kwargs):
+    async def database(*args: object, **kwargs: object) -> AsyncIterator[object]:
         """Supply a connection whose migration lookup is unavailable."""
         yield db
 
@@ -140,11 +146,13 @@ async def test_readiness_requires_migration_record(client, monkeypatch, error):
     assert response.status_code == 503
 
 
-async def test_redacted_database_failure(client, monkeypatch):
+async def test_redacted_database_failure(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Keep database credentials out of public error responses."""
 
     @asynccontextmanager
-    async def database(*args, **kwargs):
+    async def database(*args: object, **kwargs: object) -> AsyncIterator[object]:
         """Simulate a failed connection containing sensitive diagnostic text."""
         raise asyncpg.PostgresConnectionError("password=SECRET")
         yield
@@ -155,7 +163,7 @@ async def test_redacted_database_failure(client, monkeypatch):
     assert "SECRET" not in response.text
 
 
-async def test_contract_endpoint(client):
+async def test_contract_endpoint(client: httpx.AsyncClient) -> None:
     """Expose the canonical OpenAPI version through the FastAPI application."""
     response = await client.get("/v1/openapi.json")
     assert response.status_code == 200
@@ -166,7 +174,9 @@ async def test_contract_endpoint(client):
     ("content", "statuses"),
     [(b'"\xff"', {400}), (b"[" * 2000 + b"0" + b"]" * 2000, {400, 422})],
 )
-async def test_invalid_encoding_and_excessive_json_depth(client, content, statuses):
+async def test_invalid_encoding_and_excessive_json_depth(
+    client: httpx.AsyncClient, content: bytes, statuses: set[int]
+) -> None:
     """Return a client error for hostile JSON rather than an unhandled server exception."""
     response = await client.post(
         "/v1/tasks", content=content, headers={**KEY, "Content-Type": "application/json"}

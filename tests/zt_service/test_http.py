@@ -1,21 +1,49 @@
 """PostgreSQL-backed asynchronous HTTP regression scenarios."""
 
 import json
+from typing import TypedDict, cast
 from urllib.parse import urlencode
 from uuid import uuid4
 
+import httpx
 import pytest
+
+
+class WireObject(TypedDict, total=False):
+    """Fields inspected across task, page, history and error JSON responses.
+
+    The contract suite validates complete response schemas; this type describes
+    the fields inspected by these behavioral tests without typing JSON as Any.
+    """
+
+    id: str
+    title: str
+    status: str
+    revision: int
+    notes: list[str]
+    sources: list[dict[str, str]]
+    priority: str | None
+    items: list["WireObject"]
+    next_cursor: str | None
+    task: "WireObject"
+    error: dict[str, str]
 
 
 class TestHttp:
     """Integration scenarios running FastAPI and asyncpg against real PostgreSQL."""
 
     @pytest.fixture(autouse=True)
-    def configure(self, database_client):
+    def configure(self, database_client: httpx.AsyncClient) -> None:
         """Attach the per-test client and its live asynchronous connection pool."""
         self.client = database_client
 
-    async def call(self, path, body=None, method=None, headers=None):
+    async def call(
+        self,
+        path: str,
+        body: object = None,
+        method: str | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> tuple[int, WireObject, httpx.Headers]:
         """Issue a real asynchronous API request using the PostgreSQL-backed ASGI client."""
         response = await self.client.request(
             method or ("POST" if body is not None else "GET"),
@@ -27,9 +55,9 @@ class TestHttp:
                 **(headers or {}),
             },
         )
-        return (response.status_code, response.json(), response.headers)
+        return (response.status_code, cast(WireObject, response.json()), response.headers)
 
-    async def create(self, **fields):
+    async def create(self, **fields: object) -> WireObject:
         """Create a uniquely named fixture task and return its persisted representation."""
         status, body, _ = await self.call(
             "/v1/tasks",
@@ -44,7 +72,7 @@ class TestHttp:
         assert status == 201
         return body
 
-    async def test_pagination_and_filter_binding(self):
+    async def test_pagination_and_filter_binding(self) -> None:
         """Continue a bounded queue while rejecting cursor reuse with changed filters."""
         title = str(uuid4())
         one = await self.create(title=title)
@@ -63,7 +91,7 @@ class TestHttp:
         )
         assert status == 400
 
-    async def test_sql_syntax_is_literal_filter_data(self):
+    async def test_sql_syntax_is_literal_filter_data(self) -> None:
         """Verify hostile-looking SQL remains bound data and cannot alter the query."""
         title = "sql-" + str(uuid4()) + "' OR 1=1 --"
         task = await self.create(title=title)
@@ -82,7 +110,7 @@ class TestHttp:
         assert status == 422
         assert (await self.call("/v1/tasks/" + task["id"]))[0] == 200
 
-    async def test_roundtrip_metadata_and_all_transitions(self):
+    async def test_roundtrip_metadata_and_all_transitions(self) -> None:
         """Preserve metadata across every status transition and resulting history snapshot."""
         task = await self.create(
             notes=["α note"], sources=[{"label": "brief", "href": "./brief.md"}], priority="P2"
@@ -104,7 +132,7 @@ class TestHttp:
         assert len(history["items"]) == 6
         assert history["items"][-1]["task"] == task
 
-    async def test_failed_dependency_write_can_retry_same_key(self):
+    async def test_failed_dependency_write_can_retry_same_key(self) -> None:
         """Roll back invalid dependencies and let a corrected request reuse the unconsumed key."""
         task = await self.create()
         path = "/v1/tasks/" + task["id"]
@@ -122,7 +150,7 @@ class TestHttp:
         assert updated["revision"] == 2
         assert len((await self.call(path + "/history"))[1]["items"]) == 2
 
-    async def test_nul_text_rolls_back(self):
+    async def test_nul_text_rolls_back(self) -> None:
         """Reject PostgreSQL-incompatible text without advancing the task revision."""
         task = await self.create()
         path = "/v1/tasks/" + task["id"]
@@ -132,13 +160,13 @@ class TestHttp:
         assert status == 422
         assert (await self.call(path))[1] == task
 
-    async def test_missing_resource_is_json(self):
+    async def test_missing_resource_is_json(self) -> None:
         """Return a structured not-found error for an absent task."""
         status, body, _ = await self.call("/v1/tasks/MISSING-999")
         assert status == 404
         assert body["error"]["code"] == "not_found"
 
-    async def test_replay_and_noop_history(self):
+    async def test_replay_and_noop_history(self) -> None:
         """Replay original responses and reject key reuse while leaving no-op history unchanged."""
         key = {"Idempotency-Key": str(uuid4())}
         body = {
@@ -173,7 +201,7 @@ class TestHttp:
         assert len(remainder["items"]) == 1
         assert remainder["next_cursor"] is None
 
-    async def test_project_and_queue_filters(self):
+    async def test_project_and_queue_filters(self) -> None:
         """Exercise all enumerated filters and the project detail and not-found routes."""
         task = await self.create(loe="XL", priority="P3", status="Now")
         query = urlencode(
@@ -192,7 +220,7 @@ class TestHttp:
         assert (await self.call("/v1/projects/missing"))[0] == 404
         assert (await self.call("/healthz"))[1] == {"status": "ok"}
 
-    async def test_replay_survives_later_updates(self):
+    async def test_replay_survives_later_updates(self) -> None:
         """Return the original committed response without overwriting later task revisions."""
         task = await self.create()
         path = "/v1/tasks/" + task["id"]
@@ -208,7 +236,7 @@ class TestHttp:
         history = (await self.call(path + "/history"))[1]["items"]
         assert [item["task"]["revision"] for item in history] == [1, 2, 3]
 
-    async def test_late_failure_rolls_back_task_history_and_replay(self):
+    async def test_late_failure_rolls_back_task_history_and_replay(self) -> None:
         """A replay insert failure must roll back the earlier task and audit writes."""
         from zt_service.db import connect
 

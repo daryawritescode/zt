@@ -73,7 +73,7 @@ filterwarnings = ["error"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["src"]
+files = ["src", "tests"]
 
 [tool.interrogate]
 fail-under = 100
