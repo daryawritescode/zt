@@ -39,3 +39,4 @@ nav:
   - Development and testing: development.md
   - Releases: releases.md
   - Architecture: architecture.md
+  - Merge policy: governance.md

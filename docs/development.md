@@ -1,10 +1,14 @@
 # Development and testing
 
 ```sh
+make install       # Install locked development dependencies
 make build         # Build separate zt-cli and zt-service images
-make test          # Full quality checks and covered PostgreSQL integration
-suite
+make test          # Full quality and PostgreSQL integration gate
 make test-unit     # Fast tests without starting Docker
+make typecheck     # Strict Mypy for source and tests
+make test-all      # Alias for the full test gate
+make coverage      # Covered suite against disposable PostgreSQL
+make audit         # Bandit and dependency auditing
 make format        # Apply formatting and automatic lint fixes
 make test-deployment
 make docs          # Markdown, docstrings and strict site build
@@ -35,7 +39,8 @@ Licensed under the MIT license.
 ## Verification scope
 
 CI runs Ruff lint and format checks, Google-style docstrings, 100% docstring
-coverage checks, strict Mypy, Markdown lint, a strict documentation build,
+coverage checks, strict Mypy for source and tests, Markdown lint, a strict
+documentation build,
 Bandit and pip-audit. Pytest and pytest-asyncio exercise the
 CLI, validation boundaries and asynchronous service. Pytest-cov measures line
 and branch coverage across unit tests and in-process FastAPI requests backed
@@ -73,5 +78,7 @@ are outside that denominator. The percentage does not prove behavior or security
 Before a production release, complete authentication and authorization,
 restricted database roles, tested backup restoration, and workload/retention
 limits. Verify the first registry publication and intended deployment platform.
-An independent reviewer must assess changes to migrations, replay, history and
-concurrency. Passing automated checks does not replace that review.
+Independent review is the normal requirement, particularly for migrations,
+replay, history and concurrency. The temporary [solo-maintainer review
+exception](governance.md) records its scope and compensating controls. Passing
+automated checks does not constitute independent review.

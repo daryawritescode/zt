@@ -11,10 +11,15 @@ help:
 	@echo "down          Stop containers, retaining database storage"
 	@echo "logs/status   Inspect the service stack"
 	@echo "migrate       Apply pending database migrations"
+	@echo "install       Install locked development dependencies"
 	@echo "install-cli   Install zt with uv tool"
 	@echo "install-container Install the Docker CLI launcher"
 	@echo "test          Run all quality checks and covered database tests"
 	@echo "test-deployment Verify an isolated stack and restart persistence"
+	@echo "typecheck     Strict typing for source and tests"
+	@echo "test-all/check Run the complete quality gate"
+	@echo "coverage      Run covered tests against disposable PostgreSQL"
+	@echo "audit         Audit dependencies and source security"
 configure:
 	./scripts/configure
 build: build-cli build-service
@@ -32,7 +37,8 @@ status:
 	./scripts/compose.sh ps -a
 migrate:
 	./scripts/compose.sh run --rm migrate
-install: install-cli
+install:
+	uv sync --locked --all-groups --extra service
 install-cli:
 	./scripts/install-cli.sh
 test: lint security check-contract test-deployment docs package-check
@@ -51,8 +57,8 @@ test-deployment:
 lint:
 	uv run --locked ruff check .
 	uv run --locked ruff format --check .
-	uv run --locked --extra service mypy
-	uv run --locked interrogate src tests -q
+	$(MAKE) typecheck
+	uv run --locked interrogate src -q
 format:
 	uv run --locked ruff check --fix .
 	uv run --locked ruff format .
@@ -73,3 +79,10 @@ docs:
 	./scripts/docs.sh check
 package-check:
 	uv build
+
+.PHONY: typecheck test-all coverage audit
+typecheck:
+	uv run --locked --extra service mypy
+test-all: test
+coverage: test-deployment
+audit: security
