@@ -1,0 +1,387 @@
+[
+  {
+    "name": "project picker",
+    "request": {
+      "method": "GET",
+      "path": "/v1/projects?category=Products"
+    },
+    "response": {
+      "status": 200,
+      "json": {
+        "items": [
+          {
+            "id": "example",
+            "name": "Example project",
+            "category": "Products",
+            "priority": "P1",
+            "task_prefix": "TASK"
+          }
+        ],
+        "next_cursor": null
+      }
+    }
+  },
+  {
+    "name": "project detail",
+    "request": {
+      "method": "GET",
+      "path": "/v1/projects/example"
+    },
+    "response": {
+      "status": 200,
+      "json": {
+        "id": "example",
+        "name": "Example project",
+        "category": "Products",
+        "priority": "P1",
+        "task_prefix": "TASK"
+      }
+    }
+  },
+  {
+    "name": "add",
+    "request": {
+      "method": "POST",
+      "path": "/v1/tasks",
+      "headers": {
+        "Idempotency-Key": "00000000-0000-4000-8000-000000000001"
+      },
+      "json": {
+        "project_id": "example",
+        "title": "Review retention",
+        "description": "Record retention gaps",
+        "loe": "S"
+      }
+    },
+    "response": {
+      "status": 201,
+      "json": {
+        "project_id": "example",
+        "title": "Review retention",
+        "description": "Record retention gaps",
+        "loe": "S",
+        "id": "TASK-01",
+        "status": "Next",
+        "dependencies": [],
+        "notes": [],
+        "sources": [],
+        "priority": null,
+        "revision": 1
+      },
+      "headers": {
+        "ETag": "\"1\"",
+        "Location": "/v1/tasks/TASK-01"
+      }
+    }
+  },
+  {
+    "name": "bounded queue",
+    "request": {
+      "method": "GET",
+      "path": "/v1/tasks?status=Now,Next&limit=2"
+    },
+    "response": {
+      "status": 200,
+      "json": {
+        "items": [
+          {
+            "project_id": "example",
+            "title": "Review retention",
+            "description": "Record retention gaps",
+            "loe": "S",
+            "id": "TASK-01",
+            "status": "Next",
+            "dependencies": [],
+            "notes": [],
+            "sources": [],
+            "priority": null,
+            "revision": 1
+          }
+        ],
+        "next_cursor": null
+      }
+    }
+  },
+  {
+    "name": "unique phrase",
+    "request": {
+      "method": "GET",
+      "path": "/v1/tasks?q=retention&limit=2"
+    },
+    "response": {
+      "status": 200,
+      "json": {
+        "items": [
+          {
+            "project_id": "example",
+            "title": "Review retention",
+            "description": "Record retention gaps",
+            "loe": "S",
+            "id": "TASK-01",
+            "status": "Next",
+            "dependencies": [],
+            "notes": [],
+            "sources": [],
+            "priority": null,
+            "revision": 1
+          }
+        ],
+        "next_cursor": null
+      }
+    }
+  },
+  {
+    "name": "read for move",
+    "request": {
+      "method": "GET",
+      "path": "/v1/tasks/TASK-01"
+    },
+    "response": {
+      "status": 200,
+      "json": {
+        "project_id": "example",
+        "title": "Review retention",
+        "description": "Record retention gaps",
+        "loe": "S",
+        "id": "TASK-01",
+        "status": "Next",
+        "dependencies": [],
+        "notes": [],
+        "sources": [],
+        "priority": null,
+        "revision": 1
+      },
+      "headers": {
+        "ETag": "\"1\""
+      }
+    }
+  },
+  {
+    "name": "start",
+    "request": {
+      "method": "PATCH",
+      "path": "/v1/tasks/TASK-01",
+      "headers": {
+        "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+        "If-Match": "\"1\""
+      },
+      "json": {
+        "status": "Now"
+      }
+    },
+    "response": {
+      "status": 200,
+      "json": {
+        "project_id": "example",
+        "title": "Review retention",
+        "description": "Record retention gaps",
+        "loe": "S",
+        "id": "TASK-01",
+        "status": "Now",
+        "dependencies": [],
+        "notes": [],
+        "sources": [],
+        "priority": null,
+        "revision": 2
+      },
+      "headers": {
+        "ETag": "\"2\""
+      }
+    }
+  },
+  {
+    "name": "retry start after lost response",
+    "request": {
+      "method": "PATCH",
+      "path": "/v1/tasks/TASK-01",
+      "headers": {
+        "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+        "If-Match": "\"1\""
+      },
+      "json": {
+        "status": "Now"
+      }
+    },
+    "response": {
+      "status": 200,
+      "json": {
+        "project_id": "example",
+        "title": "Review retention",
+        "description": "Record retention gaps",
+        "loe": "S",
+        "id": "TASK-01",
+        "status": "Now",
+        "dependencies": [],
+        "notes": [],
+        "sources": [],
+        "priority": null,
+        "revision": 2
+      },
+      "headers": {
+        "ETag": "\"2\""
+      }
+    }
+  },
+  {
+    "name": "retry add after move",
+    "request": {
+      "method": "POST",
+      "path": "/v1/tasks",
+      "headers": {
+        "Idempotency-Key": "00000000-0000-4000-8000-000000000001"
+      },
+      "json": {
+        "project_id": "example",
+        "title": "Review retention",
+        "description": "Record retention gaps",
+        "loe": "S"
+      }
+    },
+    "response": {
+      "status": 201,
+      "json": {
+        "project_id": "example",
+        "title": "Review retention",
+        "description": "Record retention gaps",
+        "loe": "S",
+        "id": "TASK-01",
+        "status": "Next",
+        "dependencies": [],
+        "notes": [],
+        "sources": [],
+        "priority": null,
+        "revision": 1
+      },
+      "headers": {
+        "ETag": "\"1\"",
+        "Location": "/v1/tasks/TASK-01"
+      }
+    }
+  },
+  {
+    "name": "second client uses stale revision",
+    "request": {
+      "method": "PATCH",
+      "path": "/v1/tasks/TASK-01",
+      "headers": {
+        "Idempotency-Key": "00000000-0000-4000-8000-000000000003",
+        "If-Match": "\"1\""
+      },
+      "json": {
+        "status": "Done"
+      }
+    },
+    "response": {
+      "status": 412,
+      "json": {
+        "error": {
+          "code": "stale_revision",
+          "message": "Task has changed",
+          "current_revision": 2
+        }
+      }
+    }
+  },
+  {
+    "name": "reuse committed key with changed body",
+    "request": {
+      "method": "POST",
+      "path": "/v1/tasks",
+      "headers": {
+        "Idempotency-Key": "00000000-0000-4000-8000-000000000001"
+      },
+      "json": {
+        "project_id": "example",
+        "title": "Different title",
+        "description": "Record retention gaps",
+        "loe": "S"
+      }
+    },
+    "response": {
+      "status": 409,
+      "json": {
+        "error": {
+          "code": "idempotency_conflict",
+          "message": "Key already used"
+        }
+      }
+    }
+  },
+  {
+    "name": "missing revision",
+    "request": {
+      "method": "PATCH",
+      "path": "/v1/tasks/TASK-01",
+      "headers": {
+        "Idempotency-Key": "00000000-0000-4000-8000-000000000003"
+      },
+      "json": {
+        "status": "Done"
+      }
+    },
+    "response": {
+      "status": 428,
+      "json": {
+        "error": {
+          "code": "precondition_required",
+          "message": "Supply If-Match"
+        }
+      }
+    },
+    "expected_parameter_errors": [
+      "missing If-Match"
+    ]
+  },
+  {
+    "name": "repeat current status",
+    "request": {
+      "method": "PATCH",
+      "path": "/v1/tasks/TASK-01",
+      "headers": {
+        "Idempotency-Key": "00000000-0000-4000-8000-000000000003",
+        "If-Match": "\"2\""
+      },
+      "json": {
+        "status": "Now"
+      }
+    },
+    "response": {
+      "status": 200,
+      "json": {
+        "project_id": "example",
+        "title": "Review retention",
+        "description": "Record retention gaps",
+        "loe": "S",
+        "id": "TASK-01",
+        "status": "Now",
+        "dependencies": [],
+        "notes": [],
+        "sources": [],
+        "priority": null,
+        "revision": 2
+      },
+      "headers": {
+        "ETag": "\"2\""
+      }
+    }
+  },
+  {
+    "name": "invalid page size",
+    "request": {
+      "method": "GET",
+      "path": "/v1/tasks?limit=101"
+    },
+    "response": {
+      "status": 400,
+      "json": {
+        "error": {
+          "code": "invalid_request",
+          "message": "Invalid limit"
+        }
+      }
+    },
+    "expected_parameter_errors": [
+      "invalid limit"
+    ]
+  }
+]

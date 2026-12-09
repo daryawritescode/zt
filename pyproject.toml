@@ -1,0 +1,81 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zt-task-client"
+version = "0.1.0"
+description = "A portable CLI for a shared task service"
+requires-python = ">=3.12"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["typer>=0.29.3,<1"]
+
+[project.optional-dependencies]
+service = ["fastapi>=0.115,<1", "uvicorn>=0.34,<1", "asyncpg>=0.30,<1", "pydantic>=2.10,<3", "loguru>=0.7,<1", "PyYAML>=6,<7"]
+
+[project.scripts]
+zt = "zt.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+zt_service = ["resources/*"]
+
+[dependency-groups]
+dev = [
+    "asyncpg-stubs>=0.32.0",
+    "bandit>=1.9.4",
+    "coverage>=7.18.0",
+    "httpx>=0.29.0",
+    "interrogate>=1.7.0",
+    "mypy>=2.4.1",
+    "pip-audit>=2.10.1",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
+    "types-pyyaml>=6.0.12.20261206",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-include = ["scripts/check-contract", "scripts/configure", "scripts/test-deployment"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "D", "B", "UP"]
+extend-select = ["D107", "D417"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+# Tests communicate their contract through names and assertions.
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+
+[tool.coverage.run]
+source = ["zt", "zt_service"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = ["error"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src", "tests"]
+
+[tool.interrogate]
+fail-under = 100
+ignore-init-module = false
+ignore-magic = false

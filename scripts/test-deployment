@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Exercise an isolated Compose deployment and remove its test resources."""
+
+import json
+import os
+import secrets
+import subprocess
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def call(origin, path, body=None, headers=None):
+    """Send a synthetic request and return either success or structured error data."""
+    data = json.dumps(body).encode() if body is not None else None
+    method = "GET" if body is None else "POST"
+    if headers and "If-Match" in headers:
+        method = "PATCH"
+    request = Request(
+        origin + path,
+        data=data,
+        method=method,
+        headers={"Content-Type": "application/json", **(headers or {})},
+    )
+    try:
+        response = urlopen(request, timeout=15)
+    except HTTPError as error:
+        response = error
+    with response:
+        return response.status, json.load(response)
+
+
+def main():
+    """Build, verify and clean up a disposable PostgreSQL deployment."""
+    project = "zt-test-" + secrets.token_hex(4)
+    with tempfile.TemporaryDirectory(prefix="zt-test-") as directory:
+        config = Path(directory) / ".env"
+        password = secrets.token_hex(32)
+        config.write_text(
+            "POSTGRES_USER=task_owner\nPOSTGRES_DB=task_register\n"
+            "POSTGRES_PASSWORD=" + password + "\nZT_PORT=0\n"
+        )
+        config.chmod(0o600)
+        env = {
+            **os.environ,
+            "ENV_FILE": str(config),
+            "COMPOSE_PROJECT_NAME": project,
+            "ZT_PORT": "0",
+            "ZT_BIND_ADDRESS": "127.0.0.1",
+        }
+        # Exercise the custom names from the test environment file.
+        env.pop("POSTGRES_USER", None)
+        env.pop("POSTGRES_DB", None)
+        override = Path(directory) / "compose.test.yaml"
+        override.write_text(
+            'services:\n  db:\n    networks: [database, ingress]\n    ports: ["127.0.0.1::5432"]\n'
+        )
+        compose = [str(ROOT / "scripts/compose.sh"), "-f", str(override)]
+
+        def run(*args, **kwargs):
+            """Run a checked subprocess with the isolated deployment environment."""
+            return subprocess.run(args, cwd=ROOT, env=env, check=True, text=True, **kwargs)
+
+        try:
+            run("make", "build")
+            run(*compose, "up", "-d", "--wait", "api")
+            address = run(*compose, "port", "api", "8000", capture_output=True).stdout.strip()
+            origin = "http://" + address
+            run(
+                *compose,
+                "run",
+                "--rm",
+                "--no-deps",
+                "migrate",
+                "python",
+                "-m",
+                "zt_service.db",
+                "project-add",
+                "example",
+                "Example project",
+                "--prefix",
+                "TASK",
+                "--category",
+                "Products",
+                "--priority",
+                "P1",
+            )
+            run("uv", "run", "--script", "scripts/check-contract", "--test-origin", origin)
+            payload = {
+                "project_id": "example",
+                "title": "Concurrent",
+                "description": "Check writes",
+                "loe": "S",
+            }
+            key = {"Idempotency-Key": str(uuid4())}
+            with ThreadPoolExecutor(2) as pool:
+                results = list(
+                    pool.map(lambda _: call(origin, "/v1/tasks", payload, key), range(2))
+                )
+            assert results[0] == results[1] and results[0][0] == 201, results
+            task = results[0][1]
+            path = "/v1/tasks/" + task["id"]
+            with ThreadPoolExecutor(2) as pool:
+                results = list(
+                    pool.map(
+                        lambda status: call(
+                            origin,
+                            path,
+                            {"status": status},
+                            {"Idempotency-Key": str(uuid4()), "If-Match": '"1"'},
+                        ),
+                        ["Now", "Done"],
+                    )
+                )
+            assert sorted(r[0] for r in results) == [200, 412], results
+            _, history = call(origin, path + "/history")
+            assert len(history["items"]) == 2, history
+            # A dependency cycle must roll back both the task and history write.
+            first = call(origin, "/v1/tasks/TASK-01")[1]
+            result = call(
+                origin,
+                path,
+                {"dependencies": ["TASK-01"]},
+                {"Idempotency-Key": str(uuid4()), "If-Match": '"2"'},
+            )
+            assert result[0] == 200, result
+            result = call(
+                origin,
+                "/v1/tasks/TASK-01",
+                {"dependencies": [task["id"]]},
+                {"Idempotency-Key": str(uuid4()), "If-Match": f'"{first["revision"]}"'},
+            )
+            assert result[0] == 422, result
+            assert call(origin, "/v1/tasks/TASK-01")[1] == first
+            before = call(origin, path)[1]
+            run(*compose, "down")
+            run(*compose, "up", "-d", "--wait", "api")
+            address = run(*compose, "port", "api", "8000", capture_output=True).stdout.strip()
+            origin = "http://" + address
+            assert call(origin, path)[1] == before
+            run(
+                "docker",
+                "run",
+                "--rm",
+                "--network",
+                project + "_database",
+                "-e",
+                "ZT_API_ORIGIN=http://api:8000",
+                "zt-cli:0.1.0",
+                "list",
+                "--all",
+            )
+            database_address = run(
+                *compose, "port", "db", "5432", capture_output=True
+            ).stdout.strip()
+            if not database_address.startswith("127.0.0.1:") or database_address.endswith(":0"):
+                raise RuntimeError("Disposable database has no published test port")
+            env["ZT_TEST_DATABASE_URL"] = (
+                f"postgresql://task_owner:{password}@{database_address}/task_register"
+            )
+            run(
+                "uv",
+                "run",
+                "--locked",
+                "--extra",
+                "service",
+                "pytest",
+                "--cov=zt",
+                "--cov=zt_service",
+                "--cov-branch",
+                "--cov-report=term-missing",
+                "--cov-report=xml",
+                "--cov-fail-under=95",
+            )
+            print(
+                "Deployment, fixtures, concurrent writes, rollback and restart persistence passed"
+            )
+        finally:
+            run(*compose, "down", "--volumes", "--remove-orphans")
+
+
+if __name__ == "__main__":
+    main()

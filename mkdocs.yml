@@ -1,0 +1,42 @@
+site_name: zt
+site_description: A task service and portable command-line client
+docs_dir: docs
+strict: true
+
+theme:
+  variant: modern
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: google
+            show_source: false
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+
+nav:
+  - Home: index.md
+  - Service: service.md
+  - CLI: cli.md
+  - Development and testing: development.md
+  - Releases: releases.md
+  - Architecture: architecture.md
+  - Merge policy: governance.md
