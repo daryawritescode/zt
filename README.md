@@ -65,6 +65,10 @@ See [Service setup](docs/service.md) and [CLI usage](docs/cli.md) for complete
 instructions. Build the docs site with `make docs` and preview it with
 `./scripts/docs.sh serve`.
 
+Each service database has one `instance_metadata` row for the operating
+company, administrative contact, instance label and primary project. Set it
+once per installation with `instance-set` after deployment.
+
 ## Configuration
 
 `make configure` creates `.env` with mode `0600`; secrets and machine-specific

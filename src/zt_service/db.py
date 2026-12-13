@@ -85,6 +85,32 @@ async def add_project(args: argparse.Namespace) -> None:
         )
 
 
+async def set_instance_metadata(args: argparse.Namespace) -> None:
+    """Update supplied operator-managed identity fields for this service instance."""
+    fields = {
+        "company_name": args.company_name,
+        "admin_email": args.admin_email,
+        "instance_name": args.instance_name,
+        "project_name": args.project_name,
+    }
+    supplied = {name: value.strip() for name, value in fields.items() if value is not None}
+    if not supplied or any(not value for value in supplied.values()):
+        raise ValueError("Supply one or more nonempty instance metadata values")
+    async with connect() as db, db.transaction():
+        await db.execute(
+            "UPDATE instance_metadata SET "
+            "company_name = COALESCE($1, company_name), "
+            "admin_email = COALESCE($2, admin_email), "
+            "instance_name = COALESCE($3, instance_name), "
+            "project_name = COALESCE($4, project_name), "
+            "updated_at = CURRENT_TIMESTAMP WHERE singleton",
+            supplied.get("company_name"),
+            supplied.get("admin_email"),
+            supplied.get("instance_name"),
+            supplied.get("project_name"),
+        )
+
+
 def main() -> None:
     """Parse administrative commands and run the requested asynchronous operation."""
     parser = argparse.ArgumentParser(prog="python -m zt_service.db")
@@ -96,8 +122,19 @@ def main() -> None:
     project.add_argument("--prefix", required=True)
     project.add_argument("--category", choices=["General", "Products", "Labs"], default="General")
     project.add_argument("--priority", choices=["P1", "P2", "P3"])
+    metadata = sub.add_parser("instance-set")
+    metadata.add_argument("--company-name")
+    metadata.add_argument("--admin-email")
+    metadata.add_argument("--instance-name")
+    metadata.add_argument("--project-name")
     args = parser.parse_args()
-    asyncio.run(migrate() if args.command == "migrate" else add_project(args))
+    if args.command == "migrate":
+        operation = migrate()
+    elif args.command == "project-add":
+        operation = add_project(args)
+    else:
+        operation = set_instance_metadata(args)
+    asyncio.run(operation)
 
 
 if __name__ == "__main__":
