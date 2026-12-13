@@ -40,6 +40,16 @@ Create your first project through the administrative container.
 Project categories are General, Products and Labs. An optional `--priority`
 accepts P1, P2 or P3. Task numbers share a counter for each prefix.
 
+Set the installation identity once after migration. Supply only the fields you
+want to change; omitted fields retain their current values.
+
+```sh
+./scripts/compose.sh run --rm --no-deps migrate \
+  python -m zt_service.db instance-set \
+  --company-name "Zavtra" --admin-email "admin@example.com" \
+  --instance-name "Zavtra Ops" --project-name "Operations"
+```
+
 `make deploy` builds the service image, waits for PostgreSQL, runs migrations,
 and waits for API health. Migrations record their checksum and safely skip
 already-applied versions. The database lives in a named volume on an internal

@@ -42,6 +42,8 @@ migrations. Applied migration checksums are immutable.
 | --- | --- |
 | `task_prefixes` | Shared task number counter, referenced by projects |
 | `projects` | Project metadata and prefix selection |
+| `instance_metadata` | Singleton company, admin contact, instance and primary project
+  details |
 | `tasks` | Task fields, project foreign key and optimistic revision |
 | `task_sources` | Ordered references belonging to tasks |
 | `task_dependencies` | Task edges, validated for cycles on writes |

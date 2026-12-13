@@ -23,6 +23,10 @@ export ZT_API_ORIGIN=http://localhost:8000
 zt
 ```
 
+Each service database has one `instance_metadata` row for the operating
+company, administrative contact, instance label and primary project. Set it
+once per installation with `instance-set` after deployment.
+
 Read the [documentation](docs/index.md) for project setup, configuration,
 CLI usage, API and schema details, testing and releases.
 Build the documentation locally with `make docs`, or preview it with

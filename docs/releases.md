@@ -28,6 +28,23 @@ migration job, and waits for readiness. On clients, export `ZT_CLI_IMAGE`
 before running the container launcher. Credentials for private registry pulls
 belong in the host's credential store.
 
+## Native clients
+
+Install the CLI on each client with uv, using the same reviewed release tag.
+Repeat the install with `--force` when updating the client; this does not deploy
+or restart the backend.
+
+```sh
+uv tool install --force \
+  'git+https://github.com/daryawritescode/zt.git@v0.1.0'
+export ZT_API_ORIGIN=https://private-zt-service.example
+zt list
+```
+
+Keep `ZT_API_ORIGIN` and any future client credentials in the machine's local
+environment or secret store. Use the native client for repeated workstation
+installs; deploy the service and PostgreSQL database once per installation.
+
 Before an upgrade, retain the previous digest and take a database backup.
 Rollback uses the previous digest only when the database schema is compatible;
 otherwise restore a verified backup to a separate database before switching.
